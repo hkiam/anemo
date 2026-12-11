@@ -7,6 +7,9 @@ interface AuditEvent { seq: number; type: string; label: string; aggregateType: 
 
 /** Geänderte Felder (Audit-Ereignisse mit `changes`) als „Feld: alt → neu“ */
 function changesText(p: Record<string, unknown>): string | null {
+  // Freigabe ohne zweite Person (Projektregel Vier-Augen-Prinzip aus) deutlich ausweisen
+  const approval = p.approval as { version?: number; selfApproval?: boolean } | undefined;
+  if (approval?.selfApproval) return `Selbstfreigabe v${approval.version ?? '?'} – ohne zweite Person (Vier-Augen-Prinzip im Projekt aus)`;
   const c = p.changes as Record<string, { from: unknown; to: unknown }> | undefined;
   if (!c) return null;
   const show = (v: unknown) => (v === null || v === undefined || v === '' ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));

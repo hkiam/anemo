@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { logEntry } from './feedback/capture.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -15,12 +16,18 @@ export class ApiError extends Error {
 export const UNAUTHORIZED_EVENT = 'anemo:unauthorized';
 
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    credentials: 'same-origin',
-    headers: { 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  } catch (e) {
+    logEntry('api', `${method} ${path.split('?')[0]} – keine Verbindung: ${(e as Error).message}`);
+    throw e;
+  }
   const text = await res.text();
   // JSON parsen; Text (z. B. Markdown des Handbuchs) unverändert zurückgeben
   const data = text ? ((res.headers.get('content-type') ?? '').includes('json') ? JSON.parse(text) : text) : null;
@@ -28,6 +35,8 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   if (!res.ok) {
     const issues = data?.issues ?? [];
     const detail = issues.length ? issues.map((i: { message: string }) => i.message).join('; ') : data?.detail ?? res.statusText;
+    // für Rückmeldungen: fehlgeschlagene Anfragen (ohne Abfrageparameter, die Suchtexte enthalten können)
+    if (res.status !== 401) logEntry('api', `${method} ${path.split('?')[0]} → ${res.status}: ${detail}`);
     throw new ApiError(res.status, detail, issues);
   }
   return data as T;

@@ -28,7 +28,15 @@ Testplan wählen → Tab **Release-Cockpit**:
   (leere Zelle: dort nicht eingeplant).
 - **Restrisiken**: Anforderungen ohne oder ohne vollständigen Test, ungetestete Änderungen, bekannte nicht
   behobene Fehler (abgelehnt/zurückgestellt), „bestanden mit Einschränkung“, Fehlerfunde aus Sitzungen ohne Ticket,
-  mit ungeprüfter Spezifikation ausgeführte Tests.
+  mit ungeprüfter Spezifikation ausgeführte Tests, **Selbstfreigaben** (Testfälle ohne zweite Person freigegeben, wenn
+  das Vier-Augen-Prinzip im Projekt aus ist – auch als Kennzahl).
+- **Testbasis**: Archivierte Zyklen und **archivierte Testfälle** zählen nicht mit (Kennzahlen, Probleme, bekannte
+  Fehlschläge, Nachtest, Änderungen, Burn-down, Berichte); das Cockpit nennt „n archivierte Testfälle ausgeblendet“.
+  An ihnen verknüpfte Fehler bleiben dagegen in *offene Fehler* und *bekannte Fehler* – der Fehler im Produkt
+  besteht weiter.
+- **Nach Tickettyp**: Sind an den Testfällen Tickets mit Vorgangstyp verknüpft (z. B. Bug und Story), zeigt eine
+  Tabelle je Typ die Zahl der Testfälle, fehlgeschlagene/blockierte und offene – etwa um Release- (Bugs) und
+  Zielbild-Umfang (Stories) zu trennen.
 - Kennzahlen: Testfälle, **Bestehensquote** (bestanden ÷ (bestanden + fehlgeschlagen); blockierte zählen nicht
   hinein, sondern getrennt; *ungültig* und *nicht anwendbar* zählen weder hier noch im Durchführungsgrad), fehlgeschlagen/blockiert, offen, offene Fehler, „geändert, aber nicht erneut
   getestet“. Maßgeblich ist der **aktuelle Stand je Testfall und Konfiguration** (letztes Ergebnis zählt; über

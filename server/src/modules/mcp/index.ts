@@ -24,6 +24,8 @@ type RawResult = { status: number; type: string; text: string };
 type ApiCall = ((method: string, path: string, body?: unknown) => Promise<unknown>) & { raw: (method: string, path: string, body?: unknown) => Promise<RawResult> };
 
 const str = (description: string) => ({ type: 'string', description });
+/** Blättern: Antworten über MAX_TEXT werden an einer Datensatzgrenze gekürzt und nennen nextOffset */
+const OFFSET = { type: 'integer', minimum: 0, default: 0, description: 'optional: ab diesem Eintrag (Blättern, siehe nextOffset)' };
 const obj = (properties: Json, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
 /** Auswahl für „Testfälle in Zyklus aufnehmen“: Schlüsselliste, Abfrage oder Testset (höchstens eines); null = keine. */
 function cycleSelection(a: Json, keysArg: string): Json | null {
@@ -58,8 +60,8 @@ const TOOLS: Tool[] = [
   {
     name: 'list_test_cases', readOnly: true, description: 'Testfälle eines Projekts suchen (Volltext, Status, Label).',
     inputSchema: obj({ project: str('Projektschlüssel'), query: str('optional: Suchtext'), status: str('optional: Status-Code'), label: str('optional: Label'),
-      limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 } }, ['project']),
-    run: (a, api) => api('GET', `/api/projects/${enc(String(a.project))}/test-cases${q({ q: a.query, status: a.status, label: a.label, limit: a.limit ?? 50 })}`),
+      limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 }, offset: OFFSET }, ['project']),
+    run: (a, api) => api('GET', `/api/projects/${enc(String(a.project))}/test-cases${q({ q: a.query, status: a.status, label: a.label, limit: a.limit ?? 50, offset: a.offset })}`),
   },
   {
     name: 'get_test_case', readOnly: true, description: 'Testfall mit aktueller (oder angegebener) Version: Ziel, Vorbedingungen, Schritte bzw. Gherkin. Texte sind Jira-Wiki-Markup.',
@@ -77,13 +79,13 @@ const TOOLS: Tool[] = [
   {
     name: 'list_cycles', readOnly: true, description: 'Testzyklen eines Projekts filtern (Text, Status offen/fehlgeschlagen/fertig, Testplan).',
     inputSchema: obj({ project: str('Projektschlüssel'), query: str('optional: Text (Name, Build, Umgebung)'),
-      state: { type: 'string', enum: ['open', 'failed', 'done'] }, planId: str('optional: Testplan-ID') }, ['project']),
-    run: (a, api) => api('GET', `/api/projects/${enc(String(a.project))}/cycles${q({ q: a.query, state: a.state, planId: a.planId, limit: 50 })}`),
+      state: { type: 'string', enum: ['open', 'failed', 'done'] }, planId: str('optional: Testplan-ID'), limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 }, offset: OFFSET }, ['project']),
+    run: (a, api) => api('GET', `/api/projects/${enc(String(a.project))}/cycles${q({ q: a.query, state: a.state, planId: a.planId, limit: a.limit ?? 50, offset: a.offset })}`),
   },
   {
     name: 'get_cycle_results', readOnly: true, description: 'Ausführungen eines Zyklus mit Status, Zuständigen und Kennzahlen.',
-    inputSchema: obj({ cycleId: str('Zyklus-ID'), status: str('optional, Komma-getrennt: z. B. FAIL,BLOCKED') }, ['cycleId']),
-    run: (a, api) => api('GET', `/api/cycles/${enc(String(a.cycleId))}/executions${q({ status: a.status, limit: 500 })}`),
+    inputSchema: obj({ cycleId: str('Zyklus-ID'), status: str('optional, Komma-getrennt: z. B. FAIL,BLOCKED'), limit: { type: 'integer', minimum: 1, maximum: 500, default: 500 }, offset: OFFSET }, ['cycleId']),
+    run: (a, api) => api('GET', `/api/cycles/${enc(String(a.cycleId))}/executions${q({ status: a.status, limit: a.limit ?? 500, offset: a.offset })}`),
   },
   {
     name: 'get_execution', readOnly: true, description: 'Eine Ausführung mit Testfallversion, Schritten (mit IDs und Nummern), Schrittergebnissen, Kommentar und Fehlern.',
@@ -101,9 +103,19 @@ const TOOLS: Tool[] = [
     run: (a, api) => api('GET', `/api/plans/${enc(String(a.planId))}/cockpit`),
   },
   {
-    name: 'test_health', readOnly: true, description: 'Test-Health eines Projekts: nie ausgeführt, wackelnd, immer bestanden, ohne erwartetes Ergebnis, Duplikate …',
-    inputSchema: obj({ project: str('Projektschlüssel') }, ['project']),
-    run: (a, api) => api('GET', `/api/projects/${enc(String(a.project))}/health`),
+    name: 'test_health', readOnly: true,
+    description: 'Test-Health eines Projekts: nie ausgeführt, wackelnd, immer bestanden, ohne erwartetes Ergebnis, Duplikate … Ohne category die Übersicht; mit category eine Liste zum Blättern (offset).',
+    inputSchema: obj({ project: str('Projektschlüssel'), category: str('optional: Name einer Liste aus der Übersicht (z. B. neverRun) – nur diese, blätterbar'),
+      limit: { type: 'integer', minimum: 1, maximum: 1000, default: 200 }, offset: OFFSET }, ['project']),
+    run: async (a, api) => {
+      const h = (await api('GET', `/api/projects/${enc(String(a.project))}/health`)) as Json;
+      if (!a.category) return h;
+      const list = h[String(a.category)];
+      if (!Array.isArray(list)) throw new ToolError(`Unbekannte Liste „${a.category}“ – vorhanden: ${Object.keys(h).filter((k) => Array.isArray(h[k])).join(', ')}`);
+      const offset = Number(a.offset ?? 0), limit = Number(a.limit ?? 200);
+      return { category: a.category, total: list.length, offset, items: list.slice(offset, offset + limit),
+        ...(offset + limit < list.length ? { nextOffset: offset + limit } : {}) };
+    },
   },
   {
     name: 'create_cycle', readOnly: false,
@@ -322,6 +334,39 @@ const TOOLS: Tool[] = [
     },
   },
 
+  // ---- Rückmeldungen aus der Oberfläche: sammeln, bewerten, umsetzen (Recht „Rückmeldungen bearbeiten“) ----
+  {
+    name: 'list_feedback', readOnly: true,
+    description: 'Rückmeldungen der Nutzer (Fehler, Funktionswünsche, Fragen) auflisten – zum Bewerten und Abarbeiten. Standard: offene (neu, angenommen, geplant, in Arbeit).',
+    inputSchema: obj({ status: str('optional: open (Standard), all oder Komma-Liste aus NEW, ACCEPTED, PLANNED, IN_PROGRESS, DONE, REJECTED, DUPLICATE'),
+      kind: { type: 'string', enum: ['BUG', 'FEATURE', 'QUESTION'] }, label: str('optional: Label'), query: str('optional: Text in Titel, Beschreibung, Bewertung'),
+      limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 }, offset: OFFSET }),
+    run: (a, api) => api('GET', `/api/feedback${q({ status: a.status === 'all' ? undefined : a.status ?? 'open', kind: a.kind, label: a.label, q: a.query, limit: a.limit ?? 50, offset: a.offset })}`),
+  },
+  {
+    name: 'get_feedback', readOnly: true,
+    description: 'Eine Rückmeldung (FB-12) vollständig: Beschreibung, Kontext der Ansicht (Adresse, Projekt, Seite, Browser, Version), Protokoll (Fehlermeldungen, fehlgeschlagene Anfragen), Bewertung – und das Bildschirmfoto als Bild.',
+    inputSchema: obj({ key: str('Rückmeldung, z. B. FB-12'), screenshot: { type: 'boolean', default: true, description: 'Bildschirmfoto mitliefern' } }, ['key']),
+    run: async (a, api) => {
+      const f = (await api('GET', `/api/feedback/${enc(String(a.key))}`)) as Json;
+      if (!f.hasScreenshot || a.screenshot === false) return f;
+      const img = (await api('GET', `/api/feedback/${enc(String(a.key))}/screenshot?base64=1`)) as { contentType: string; data: string };
+      return new WithImages(f, [{ mimeType: img.contentType, data: img.data }]);
+    },
+  },
+  {
+    name: 'update_feedback', readOnly: false,
+    description: 'Rückmeldung bewerten bzw. fortschreiben: status, priority (LOW…CRITICAL), labels (ersetzt), assessment (interne Bewertung: Einschätzung, Ursache, Lösungsvorschlag), '
+      + 'response (Antwort, die der Meldende sieht), duplicateOf (FB-…; setzt Status DUPLICATE), fixedIn (Version). Nur angegebene Felder ändern sich.',
+    inputSchema: obj({ key: str('Rückmeldung, z. B. FB-12'), status: { type: 'string', enum: ['NEW', 'ACCEPTED', 'PLANNED', 'IN_PROGRESS', 'DONE', 'REJECTED', 'DUPLICATE'] },
+      priority: { type: ['string', 'null'], enum: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL', null] }, labels: { type: 'array', items: { type: 'string' } },
+      assessment: str('interne Bewertung (Markdown)'), response: str('Antwort an den Meldenden'), duplicateOf: str('FB-… des Originals'), fixedIn: str('Version, z. B. 0.9.5') }, ['key']),
+    run: (a, api) => {
+      const { key, ...changes } = a;
+      return api('PATCH', `/api/feedback/${enc(String(key))}`, changes);
+    },
+  },
+
   // ---- Vollzugriff: jede Funktion der Anwendung (wie in der Oberfläche), mit den Rechten des Token-Benutzers ----
   {
     name: 'api_operations', readOnly: true,
@@ -372,6 +417,72 @@ const TOOLS: Tool[] = [
 ];
 
 class ToolError extends Error {}
+
+const size = (v: unknown) => JSON.stringify(v, null, 1).length;
+/** größtes k (0…n), für das make(k) in MAX_TEXT passt */
+function largestFitting(n: number, make: (k: number) => unknown): number {
+  let lo = 0, hi = n;
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (size(make(mid)) <= MAX_TEXT) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+/**
+ * Antwort auf MAX_TEXT begrenzen, ohne das JSON zu zerbrechen (Rückmeldung FB-2): Listen an einer Datensatzgrenze
+ * kürzen und mit total/nextOffset zum Weiterblättern versehen; in Objekten die größte Liste kürzen und das vermerken.
+ */
+export function fitResult(data: unknown, offset = 0, pageable = true): unknown {
+  if (size(data) <= MAX_TEXT) return data;
+  const hint = pageable ? 'Antwort gekürzt (max. 60.000 Zeichen) – mit offset = nextOffset weiterblättern oder Abfrage eingrenzen'
+    : 'Antwort gekürzt (max. 60.000 Zeichen) – Abfrage eingrenzen (bei api_call: limit/offset im query, falls die Funktion sie kennt)';
+  /** Liste kürzen; ist schon der erste Datensatz zu groß, steht dort ein Platzhalter – das Blättern kommt trotzdem voran */
+  const page = (items: unknown[], base: Json, total: unknown) => {
+    const make = (k: number, list = items.slice(0, k)) => ({ ...base, items: list, total, offset, truncated: true, ...(pageable ? { nextOffset: offset + Math.max(k, 1) } : {}), hint });
+    const k = largestFitting(items.length, (n) => make(n));
+    if (k > 0 || !items.length) return make(k);
+    const first = (items[0] ?? {}) as Json;
+    const id = Object.fromEntries(['key', 'id', 'testCaseKey', 'number'].filter((f) => f in first).map((f) => [f, first[f]]));
+    return make(1, [{ ...id, tooLarge: true, note: `Datensatz zu groß (${size(first).toLocaleString('de-DE')} Zeichen) – einzeln abrufen` }]);
+  };
+  if (Array.isArray(data)) return page(data, {}, offset + data.length);
+  if (data && typeof data === 'object') {
+    const o = data as Json;
+    if (Array.isArray(o.items)) return page(o.items as unknown[], o, o.total ?? offset + (o.items as unknown[]).length);
+    // größte Liste (auch eine Ebene tiefer) schrittweise kürzen
+    let out: Json = structuredClone(o);
+    const cut: Record<string, { kept: number; total: number }> = {};
+    for (let round = 0; round < 20 && size(out) > MAX_TEXT; round++) {
+      const lists: { path: string[]; len: number; bytes: number }[] = [];
+      for (const [k, v] of Object.entries(out)) {
+        if (Array.isArray(v)) lists.push({ path: [k], len: v.length, bytes: size(v) });
+        else if (v && typeof v === 'object') for (const [k2, v2] of Object.entries(v as Json)) if (Array.isArray(v2)) lists.push({ path: [k, k2], len: v2.length, bytes: size(v2) });
+      }
+      const big = lists.filter((l) => l.len > 0).sort((a, b) => b.bytes - a.bytes)[0];
+      if (!big) break;
+      const parent = (big.path.length === 1 ? out : out[big.path[0]!]) as Json;
+      const key = big.path[big.path.length - 1]!;
+      const full = parent[key] as unknown[];
+      const name = big.path.join('.');
+      const total = cut[name]?.total ?? full.length;
+      const make = (k: number) => { parent[key] = full.slice(0, k); return { ...out, truncated: { ...cut, [name]: { kept: k, total } }, hint }; };
+      // nur diese Liste so weit kürzen, wie nötig (höchstens auf die Hälfte je Runde, dann die nächstgrößte prüfen)
+      const k = Math.max(largestFitting(full.length, make), Math.floor(full.length / 2) * (lists.length > 1 ? 1 : 0));
+      parent[key] = full.slice(0, k);
+      cut[name] = { kept: k, total };
+      out = { ...out, truncated: cut, hint };
+    }
+    if (size(out) <= MAX_TEXT) return out;
+  }
+  // nicht strukturiert kürzbar: Text als gültiges JSON – so kürzen, dass auch die maskierte Fassung in die Grenze passt
+  const full = JSON.stringify(data);
+  let n = MAX_TEXT - 500;
+  while (n > 0 && size({ truncated: true, hint, text: full.slice(0, n) }) > MAX_TEXT) n = Math.floor(n * 0.8);
+  return { truncated: true, hint, text: full.slice(0, n) };
+}
+/** Werkzeugergebnis mit Bildern (z. B. Bildschirmfoto einer Rückmeldung): JSON als Text plus Bildinhalte */
+class WithImages {
+  constructor(data: Json, images: { mimeType: string; data: string }[]) { this.data = data; this.images = images; }
+  data: Json;
+  images: { mimeType: string; data: string }[];
+}
 
 const importBody = (a: Json) => ({
   target: { mode: a.mode, key: a.key, ...(a.name ? { name: a.name } : {}), ...(a.folderId ? { folderId: a.folderId } : {}) },
@@ -475,10 +586,14 @@ async function handle(msg: Json, api: ApiCall): Promise<Json | null> {
       const missing = ((tool.inputSchema.required as string[]) ?? []).filter((k) => args[k] === undefined || args[k] === '');
       if (missing.length) return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: `Fehlende Parameter: ${missing.join(', ')}` }] } };
       try {
-        const data = await tool.run(args, api);
-        let text = JSON.stringify(data, null, 1);
-        if (text.length > MAX_TEXT) text = `${text.slice(0, MAX_TEXT)}\n… (gekürzt – Abfrage eingrenzen)`;
-        return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], structuredContent: Array.isArray(data) ? { items: data } : data !== null && typeof data === 'object' ? data : { value: data ?? null } } };
+        const out = await tool.run(args, api);
+        const images = out instanceof WithImages ? out.images.map((i) => ({ type: 'image', mimeType: i.mimeType, data: i.data })) : [];
+        const data = out instanceof WithImages ? out.data : out;
+        // Blättern nur anbieten, wo das Werkzeug offset kennt
+        const pageable = 'offset' in ((tool.inputSchema.properties ?? {}) as Json);
+        const fitted = fitResult(data, Number(args.offset ?? 0), pageable);
+        const text = JSON.stringify(fitted, null, 1);
+        return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }, ...images], structuredContent: Array.isArray(fitted) ? { items: fitted } : fitted !== null && typeof fitted === 'object' ? fitted : { value: fitted ?? null } } };
       } catch (e) {
         const message = e instanceof ToolError || e instanceof Error ? e.message : String(e);
         return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: message }] } };

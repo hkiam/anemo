@@ -31,6 +31,9 @@ interface CockpitData {
   changedNotTested: { key: string; title: string; testedVersion: number; currentVersion: number; changedAt: string; changedBy: string; changeNote: string | null }[];
   coverage: { totals: { OK: number; NOK: number; NOT_RUN: number; UNCOVERED: number }; requirements: number; withoutRequirement: number };
   effort: { seconds: number; measured: number };
+  archivedTestCases?: number;
+  selfApproved?: number;
+  byIssueType?: { type: string; testCases: number; failed: number; open: number }[];
   plan: { id: string; name: string };
 }
 
@@ -109,8 +112,16 @@ export function Cockpit({ projectKey, planId, statuses }: { projectKey: string; 
         <Kpi value={d.current.open} label="offen" />
         <Kpi value={`${d.openDefects.length} / ${d.allDefects}`} label="offene / alle Fehler" bad={d.openDefects.length > 0} />
         <Kpi value={d.changedNotTested.length} label="geändert, nicht erneut getestet" bad={d.changedNotTested.length > 0} />
+        {(d.selfApproved ?? 0) > 0 && <Kpi value={d.selfApproved!} label="Selbstfreigaben (ohne zweite Person)" />}
+        {(d.archivedTestCases ?? 0) > 0 && <div className="small muted" style={{ alignSelf: 'center' }} title="Archivierte Testfälle gehören nicht zur Testbasis; ihre Ausführungen bleiben im Zyklus sichtbar">
+          {plural(d.archivedTestCases!, 'archivierter Testfall', 'archivierte Testfälle')} ausgeblendet</div>}
         {d.effort.seconds > 0 && <Kpi value={fmtDuration(d.effort.seconds)} label={`Aufwand (${plural(d.effort.measured, 'Ausführung', 'Ausführungen')} gemessen)`} />}
       </div>
+      {!!d.byIssueType?.length && <div className="card"><div className="card-body stack">
+        <h4>Nach Tickettyp <span className="small muted">(verknüpfte Tickets der Testfälle, aus dem Abgleich)</span></h4>
+        <div className="table-wrap"><table className="small"><thead><tr><th>Tickettyp</th><th className="fit">Testfälle</th><th className="fit">fehlgeschlagen/blockiert</th><th className="fit">offen</th></tr></thead>
+          <tbody>{d.byIssueType.map((t) => <tr key={t.type}><td>{t.type}</td><td className="fit">{t.testCases}</td><td className="fit">{t.failed || '–'}</td><td className="fit">{t.open || '–'}</td></tr>)}</tbody></table></div>
+      </div></div>}
       <div className="card"><div className="card-body stack">
         <h4>Burn-down gegen geplantes Ende</h4>
         <BurndownChart planId={planId} />

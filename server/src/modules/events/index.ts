@@ -49,6 +49,9 @@ export const EventTypes = {
   UserLocked: 'UserLocked',
   UserUnlocked: 'UserUnlocked',
   UserSessionsEnded: 'UserSessionsEnded',
+  // Rückmeldungen aus der Oberfläche (Fehler, Wünsche, Fragen)
+  FeedbackSubmitted: 'FeedbackSubmitted',
+  FeedbackUpdated: 'FeedbackUpdated',
   // Stufe K: instanzweite Rechte und Projektübertragung (ADR-0027)
   PermissionChanged: 'PermissionChanged',
   ProjectExportRequested: 'ProjectExportRequested',

@@ -260,7 +260,8 @@ export function TestCaseView({ idOrKey, projectKey, onChanged, onClose, initialV
             </select>
           </label>
           {t.approvedVersion != null && <span className={t.approvedVersion === t.currentVersion ? 'rate-ok' : 'muted'} title="Testfall-Freigabe (Vier-Augen-Prüfung der Testspezifikation)">
-            ✓ freigegeben v{t.approvedVersion} von {t.approvedBy}{t.approvedAt ? `, ${fmtDate(t.approvedAt)}` : ''}</span>}
+            ✓ freigegeben v{t.approvedVersion} von {t.approvedBy}{t.approvedAt ? `, ${fmtDate(t.approvedAt)}` : ''}
+            {t.selfApproved && <span className="badge warn" style={{ marginLeft: 4 }} title="Selbstfreigabe: Die Version wurde von derselben Person geschrieben und freigegeben (Vier-Augen-Prinzip im Projekt ausgeschaltet)">ohne zweite Person</span>}</span>}
           <span className="muted">Verantwortlich: {t.owner ?? '–'} · erstellt {fmtDate(t.createdAt)} von {t.createdBy}</span>
           <span className="row" title="Geplanter Aufwand je Ausführung">⏱ {fmtMinutes(t.estimateMinutes)}{canEdit && <button className="small link" onClick={editEstimate}>{t.estimateMinutes ? 'ändern' : 'schätzen'}</button>}</span>
         </div>

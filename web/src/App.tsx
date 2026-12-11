@@ -29,11 +29,13 @@ import { QuickSearch } from './components/Search.tsx';
 import { AiContextDialog } from './components/AiContext.tsx';
 import { href, navigate, type Route, useRoute } from './router.ts';
 import { FocusApp } from './pages/Focus.tsx';
-import { DialogHost, ShortcutHelp, Toasts, usePageTitle, useSync } from './ux.tsx';
+import { askConfirm, DialogHost, ShortcutHelp, toast, Toasts, usePageTitle, useSync } from './ux.tsx';
 import { type Me, ROLE_LABEL, SessionContext, setCurrentSession, useCan } from './session.tsx';
 import type { Project } from './types.ts';
 import { BrandMark } from './components/Brand.tsx';
 import { HelpPanel, HelpToggle } from './components/HelpPanel.tsx';
+import { FeedbackPanel, FeedbackToggle } from './components/Feedback.tsx';
+import { FeedbackTriage } from './pages/FeedbackTriage.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { GoTo } from './pages/GoTo.tsx';
 import { FieldTemplatesAdmin } from './pages/admin/FieldTemplates.tsx';
@@ -97,7 +99,7 @@ function MainShell({ me, route, onLogout, onReload }: { me: Me; route: Route; on
   const visibleKeys = projects.data?.map((p) => p.key) ?? [];
   const activeProject = section === 'p' ? projectKey : (stored && visibleKeys.includes(stored) ? stored : projects.data?.[0]?.key);
   const canManage = useCan(activeProject, 'manage');
-  usePageTitle(section === 'p' ? `${PAGE_TITLE[page ?? 'repo'] ?? 'Testfälle'} · ${projectKey}` : section === 'hilfe' ? 'Hilfe' : section === 'search' ? 'Suche' : section === 'portfolio' ? 'Portfolio' : section === 'transfer' ? 'Projekte übertragen' : section ? 'Administration' : null);
+  usePageTitle(section === 'p' ? `${PAGE_TITLE[page ?? 'repo'] ?? 'Testfälle'} · ${projectKey}` : section === 'hilfe' ? 'Hilfe' : section === 'search' ? 'Suche' : section === 'portfolio' ? 'Portfolio' : section === 'transfer' ? 'Projekte übertragen' : section === 'rueckmeldungen' ? 'Rückmeldungen' : section ? 'Administration' : null);
 
   // Seitenwechsel: Titel ansagen und den Fokus auf die Hauptüberschrift setzen (nicht beim ersten Laden und nicht bei
   // Wechseln innerhalb einer Seite wie Testfall- oder Zyklusauswahl)
@@ -135,6 +137,7 @@ function MainShell({ me, route, onLogout, onReload }: { me: Me; route: Route; on
     <div className="page"><div className="page-narrow stack">
       <h2>Mitglieder {projectKey}</h2>
       {canManage ? <ProjectMembers projectKey={projectKey} /> : <div className="notice warn">Nur für Projektadministration.</div>}
+      {canManage && <ProjectRules projectKey={projectKey} />}
       {canManage && <ProjectAiContext projectKey={projectKey} />}
       {canManage && <FieldTemplatesAdmin projectKey={projectKey} />}
       {canManage && projects.data?.find((p) => p.key === projectKey)?.visibility === 'restricted' && <><h3>Zugriffsprotokoll</h3><AccessLog projectKey={projectKey} /></>}
@@ -144,6 +147,11 @@ function MainShell({ me, route, onLogout, onReload }: { me: Me; route: Route; on
   else if (section === 'transfer') content = <TransferPage />;
   else if (section === 'hilfe') content = <Help route={route} />;
   else if (section === 'go') content = <GoTo route={route} />;
+  // Rückmeldungen bearbeiten: Systemadministration im Administrationsbereich, sonst mit dem Recht als eigene Seite
+  else if (section === 'rueckmeldungen') content = me.isSystemAdmin
+    ? <AdminLayout active="rueckmeldungen"><div className="page"><div className="page-wide"><FeedbackTriage route={route} /></div></div></AdminLayout>
+    : me.permissions?.includes('FEEDBACK_TRIAGE') ? <div className="page"><div className="page-wide"><FeedbackTriage route={route} /></div></div>
+    : <div className="empty">Dafür fehlt das Recht „Rückmeldungen bearbeiten“.</div>;
   else if (section === 'search') content = <SearchPage route={route} currentProject={activeProject} />;
   else if (isAdminSection) content = me.isSystemAdmin ? <AdminContent route={route} /> : <div className="empty">Nur für Systemadministration.</div>;
   else content = (
@@ -173,15 +181,17 @@ function MainShell({ me, route, onLogout, onReload }: { me: Me; route: Route; on
           {canManage && !me.isSystemAdmin && navLink(page === 'members', href(['p', activeProject ?? '', 'members']), 'Mitglieder')}
           {/* Systemadministration: über Administration → Projektübertragungen (die Kopfzeile bleibt schmal genug) */}
           {me.permissions?.includes('PROJECT_TRANSFER') && !me.isSystemAdmin && navLink(section === 'transfer', href(['transfer']), 'Übertragen', 'Projekte exportieren und importieren')}
-          {me.isSystemAdmin && navLink(isAdminSection, href(['admin', 'users']), 'Administration')}
+          {me.permissions?.includes('FEEDBACK_TRIAGE') && !me.isSystemAdmin && navLink(section === 'rueckmeldungen', href(['rueckmeldungen']), 'Rückmeldungen', 'Rückmeldungen bewerten und beantworten')}
+          {me.isSystemAdmin && navLink(isAdminSection || section === 'rueckmeldungen', href(['admin', 'users']), 'Administration')}
         </nav>
         <span className="spacer" />
         <QuickSearch />
+        <FeedbackToggle />
         <HelpToggle />
         <AccountMenu me={me} roleLabel={activeProject && !me.isSystemAdmin && me.projectRoles[activeProject] ? ROLE_LABEL[me.projectRoles[activeProject]!] : null}
           onLogout={onLogout} onChanged={onReload} />
       </header>
-      <div className="app-row"><main className="main" id="inhalt" ref={mainRef} tabIndex={-1}><ErrorBoundary resetKey={pageKey} area={pageKey}>{content}</ErrorBoundary></main><HelpPanel /></div>
+      <div className="app-row"><main className="main" id="inhalt" ref={mainRef} tabIndex={-1}><ErrorBoundary resetKey={pageKey} area={pageKey}>{content}</ErrorBoundary></main><HelpPanel /><FeedbackPanel /></div>
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
     </div>
   );
@@ -236,6 +246,29 @@ function AdminContent({ route }: { route: Route }) {
     body = wide(<Users />);
   }
   return <AdminLayout active={active}>{body}</AdminLayout>;
+}
+
+/** Projektregeln für die Projektadministration (Systemadministration: Administration → Projekte & Rechte) */
+function ProjectRules({ projectKey }: { projectKey: string }) {
+  const p = useApi<{ fourEyesApproval?: boolean }>(`/api/projects/${projectKey}`);
+  const set = async (fourEyesApproval: boolean) => {
+    if (!fourEyesApproval && !(await askConfirm({ title: 'Vier-Augen-Prinzip ausschalten?', confirmLabel: 'Ausschalten', danger: true,
+      message: 'Wer eine Testfallversion geschrieben hat, darf sie dann selbst freigeben. Solche Freigaben werden als „ohne zweite Person“ gekennzeichnet und im Release-Cockpit als Restrisiko ausgewiesen. Die Änderung steht im Ereignisprotokoll.' }))) return;
+    try {
+      await api('PUT', `/api/projects/${projectKey}/settings`, { fourEyesApproval });
+      toast(`Vier-Augen-Prinzip bei der Freigabe ${fourEyesApproval ? 'an' : 'aus'}`);
+      p.reload();
+    } catch (e) { toast(e instanceof Error ? e.message : String(e), 'bad'); }
+  };
+  if (!p.data) return null;
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <h3>Projektregeln</h3>
+      <label className="row"><input type="checkbox" style={{ width: 'auto' }} checked={p.data.fourEyesApproval !== false} onChange={(e) => void set(e.target.checked)} />
+        Vier-Augen-Prinzip bei der Testfall-Freigabe</label>
+      <div className="small muted">Aus (z. B. im Einzelbetrieb): Auch wer die Version geschrieben hat, darf freigeben – gekennzeichnet als „ohne zweite Person“.</div>
+    </div>
+  );
 }
 
 function ProjectAiContext({ projectKey }: { projectKey: string }) {

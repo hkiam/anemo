@@ -79,7 +79,7 @@ export const TYPES: TypeSpec[] = [
   {
     name: 'project', table: 'project', single: true, order: 'id',
     columns: ['id', 'key', 'name', 'description', 'next_number', 'next_precondition', 'created_at', 'visibility', 'external_services',
-      'ai_context', 'require_failure_evidence', 'execute_only_assignee'],
+      'ai_context', 'require_failure_evidence', 'execute_only_assignee', 'four_eyes_approval'],
     omitted: {}, refs: [], persons: [], where: (sql, p) => sql`id = ${p}`,
   },
   {
@@ -197,7 +197,7 @@ export const TYPES: TypeSpec[] = [
   },
   {
     name: 'references', table: 'external_reference', order: 'created_at, id',
-    columns: ['id', 'owner_type', 'owner_id', 'provider', 'external_key', 'relation', 'url', 'title', 'status', 'created_at', 'step_id', 'severity', 'created_by'],
+    columns: ['id', 'owner_type', 'owner_id', 'provider', 'external_key', 'relation', 'url', 'title', 'status', 'created_at', 'step_id', 'severity', 'created_by', 'issue_type'],
     omitted: {}, refs: [ownerRef()], persons: ['created_by'], where: ownedBy,
   },
   {
@@ -262,6 +262,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   ci_run: 'Laufzustand von Pipelines im CI-System der Quellinstanz',
   coverage_push: 'Abgleichstand mit OpenProject (wird im Ziel neu ermittelt)',
   domain_event: 'Ereignisprotokoll der Quellinstanz',
+  feedback: 'Rückmeldungen an den Betrieb der Quellinstanz',
   gitlab_sync: 'Abgleichstand mit GitLab (wird im Ziel neu ermittelt)',
   global_permission: 'Rechte der Quellinstanz',
   group_member: 'Gruppen der Quellinstanz',

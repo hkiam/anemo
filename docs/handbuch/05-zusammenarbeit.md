@@ -13,6 +13,24 @@ Review-Anmerkungen. Schreiben darf jede Person mit Lesezugriff.
   erledigte zeigen“).
 - Offene Anmerkungen zeigt der Kopf des Testfalls als **💬 n**; ein Klick springt zur Diskussion.
 
+## Rückmeldungen
+Fehler gefunden, eine Idee oder eine Frage? Der Knopf **Rückmeldung senden** (Sprechblase oben rechts, neben der Hilfe)
+öffnet eine Seitenleiste – die Ansicht bleibt dabei bedienbar.
+- **Art**: *Fehler*, *Funktion* (Wunsch) oder *Frage*, dazu ein kurzer **Titel** und eine **Beschreibung** (was getan,
+  was passiert, was erwartet).
+- **Anhängen** (jeweils abwählbar, mit *Anzeigen* vorher ansehen):
+  - **Kontext der Ansicht**: Projekt, Seite und Adresse, Fenstergröße, Zoom, Darstellung, Browser, Anemo-Version.
+  - **Bildschirmfoto der Ansicht**: entsteht beim Öffnen automatisch. *Fenster aufnehmen …* nutzt stattdessen die
+    Bildschirmfreigabe des Browsers (zeigt exakt, was zu sehen ist); *Bild wählen …* oder Einfügen (Strg/⌘+V) hängt
+    ein eigenes Bild an.
+  - **Protokoll**: die letzten Fehlermeldungen im Browser und fehlgeschlagenen Anfragen dieser Sitzung (ohne Inhalte
+    von Eingaben). Ohne Fehler bleibt es leer.
+- Schließen behält den Entwurf bis zum Senden. Unter **Meine bisherigen Rückmeldungen** stehen Status und Antwort.
+  Eine Rückmeldung lässt sich zurückziehen, solange sie noch *neu* ist.
+
+Rückmeldungen sieht nur das Team mit dem Recht *Rückmeldungen bearbeiten* (siehe Administration). Bildschirmfoto und
+Protokoll aus einem Projekt sehen dort nur Personen, die das Projekt selbst sehen dürfen.
+
 ## OpenProject
 - **Verknüpfen**: Testfall, Zyklus oder Testplan → 🔗 Verknüpfen… → OpenProject → Arbeitspaket suchen. Das
   Arbeitspaket erhält einen Kommentar mit Link zurück nach Anemo.
@@ -30,8 +48,8 @@ Review-Anmerkungen. Schreiben darf jede Person mit Lesezugriff.
   (alle bestanden), *◐ teilweise getestet*, *⚪ noch nicht getestet*. Archivierte Testfälle zählen nicht.
 
 ## Jira (Parallelbetrieb)
-Verknüpfte Jira-Tickets (aus der Migration und neue) zeigen ihren aktuellen Status. Er wird alle 6 Stunden
-aktualisiert. Erledigte Jira-Fehler lösen ebenfalls einen Nachtest aus. In Jira schreibt Anemo nur, wenn die
+Verknüpfte Jira-Tickets (aus der Migration und neue) zeigen ihren aktuellen Status und Vorgangstyp (Bug, Story …).
+Beides wird alle 6 Stunden aktualisiert; der Typ ist in der Abfragesprache filterbar (`tickettyp = Bug`). Erledigte Jira-Fehler lösen ebenfalls einen Nachtest aus. In Jira schreibt Anemo nur, wenn die
 Administration **Fehler in Jira anlegen** eingeschaltet und das Projekt einem Jira-Projekt zugeordnet hat; dann
 entstehen neue Fehler dort (Vorgangstyp und Priorität je Schweregrad laut Zuordnung). Ist das Projekt auch einem
 OpenProject-Projekt zugeordnet, hat OpenProject Vorrang.
@@ -118,6 +136,13 @@ Mit `&build=$ANEMO_BUILD` bzw. `&createDefects=true` lassen sich Build und autom
 Testfälle werden wie oben über Schlüssel, Tag oder Automatisierungsverweis zugeordnet.
 
 ## KI-Agenten (MCP)
+**Einrichten**: *Kontomenü → KI-Agent verbinden (MCP) …* – Client wählen, Token erzeugen, fertige Konfiguration
+kopieren und mit *Token hier testen* prüfen. Details und Fehlersuche: [mcp.md](../mcp.md).
+
+Rückmeldungen lassen sich von Agenten bewerten und abarbeiten: `list_feedback`, `get_feedback` (mit Bildschirmfoto als
+Bild) und `update_feedback` (Status, Priorität, Labels, interne Bewertung, Antwort, Duplikat, „behoben in“). Das
+Token-Konto braucht das Recht *Rückmeldungen bearbeiten*.
+
 Claude und andere Agenten nutzen Anemo über das Model Context Protocol (`/api/mcp`). Sie können suchen, Testfälle
 lesen, Zyklen planen, Ergebnisse und Evidenzen erfassen, Unklares eskalieren und Fehler vorbereiten. Sie handeln
 mit den Rechten des Token-Benutzers. Projekte mit gesperrten externen Diensten sind für Agenten unsichtbar.

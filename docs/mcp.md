@@ -21,6 +21,11 @@ Einstellungen).
 
 ## Einrichten
 
+**Am einfachsten in Anemo selbst:** *Kontomenü → KI-Agent verbinden (MCP) …*. Dort Client wählen (Claude Code,
+Claude Desktop, Codex, Gemini CLI, OpenCode, Cursor, VS Code, pi, andere), Token erzeugen und die fertige
+Konfiguration mit der Adresse der Instanz kopieren; *Token hier testen* prüft die Verbindung. Wahlweise steht das Token
+direkt in der Konfiguration oder als Umgebungsvariable `ANEMO_TOKEN`. Die Schritte unten beschreiben dasselbe von Hand.
+
 Anemo spricht **Streamable HTTP** (kein SSE) und authentifiziert mit einem festen API-Token im Header
 `Authorization: Bearer …` (kein OAuth). Das funktioniert mit allen Clients, die entfernte MCP-Server mit eigenen Headern
 unterstützen.
@@ -182,6 +187,7 @@ nach deren Dokumentation beschrieben.
 | `create_test_case`, `update_test_case` | Testfall anlegen bzw. ändern (neue Version; nur angegebene Felder ändern sich). Schritte als `{action, data, expected}`, Abschnitte als `{section}` |
 | `set_test_case_status` | Status (Workflow), Ordner, Verantwortliche, Schätzung – ohne neue Version |
 | `create_plan`, `add_tests_to_cycle`, `assign_executions` | Testplan anlegen, Testfälle in einen Zyklus aufnehmen (Schlüssel, `aql` oder `testSetId`, bis 5000), Ausführungen zuweisen |
+| `list_feedback`, `get_feedback`, `update_feedback` | Rückmeldungen aus der Oberfläche auflisten, mit Bildschirmfoto (als Bild) lesen, bewerten und fortschreiben (Recht *Rückmeldungen bearbeiten*) |
 | `api_operations` | **alle** Funktionen finden (Text, Bereich) bzw. Parameter und Eingabeschema einer Funktion anzeigen |
 | `api_call` | **jede** Funktion aufrufen, z. B. `PUT /api/projects/DEMO/members`, `POST /api/admin/users`, `GET /api/reports/completion/<plan>?format=md` |
 
@@ -194,6 +200,11 @@ jedes Werkzeug meldet dafür ein `outputSchema`.
 **Massenfreigabe** (Testmanagement): `api_call` mit `POST /api/projects/<KEY>/test-cases/approve`, Körper
 `{ "aql": "…" }` oder `{ "ids": [...] }`, optional `"dryRun": true` zum Zählen. Eigene Versionen werden übersprungen
 (Vier-Augen-Prinzip).
+
+**Lange Antworten:** Eine Antwort umfasst höchstens 60.000 Zeichen. Größere Listen werden an einer Datensatzgrenze
+gekürzt und bleiben gültiges JSON: `{ items, total, truncated: true, nextOffset, hint }`. Mit `offset = nextOffset`
+weiterblättern (`list_test_cases`, `list_cycles`, `get_cycle_results`, `list_feedback`; `test_health` mit `category`,
+z. B. `neverRun`). In Objekten wird die größte Liste gekürzt und unter `truncated` mit `kept`/`total` vermerkt.
 
 Typischer Ablauf für alles, was kein eigenes Werkzeug hat: `api_operations` mit Suchtext (z. B. „Workflow“, „Benutzer“,
 „Berichtsprofil“) → `api_operations` mit `operation` für das Eingabeschema → `api_call`.

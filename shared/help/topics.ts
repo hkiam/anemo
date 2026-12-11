@@ -90,6 +90,8 @@ export const HELP_TOPICS = {
   'admin-users': { title: 'Benutzer', page: '10-administration', heading: 'Benutzer', related: ['admin-passwords', 'admin-groups'] },
   'admin-passwords': { title: 'Kennwörter, Sperre und Sitzungen', page: '10-administration', heading: 'Kennwörter, Sperre und Sitzungen' },
   'admin-groups': { title: 'Gruppen', page: '10-administration', heading: 'Gruppen' },
+  feedback: { title: 'Rückmeldungen', page: '05-zusammenarbeit', heading: 'Rückmeldungen', related: ['admin-feedback'] },
+  'admin-feedback': { title: 'Rückmeldungen bearbeiten', page: '10-administration', heading: 'Rückmeldungen bearbeiten', related: ['feedback', 'mcp'] },
   'transfer': { title: 'Projekte übertragen', page: '10-administration', heading: 'Projekte übertragen', related: ['admin-users'] },
   'admin-projects': { title: 'Projekte & Rechte', page: '10-administration', heading: 'Projekte & Rechte', related: ['roles'] },
   'admin-auth': { title: 'Anmeldung', page: '10-administration', heading: 'Anmeldung' },
@@ -170,6 +172,7 @@ export function topicForRoute(path: string[], query: URLSearchParams): HelpTopic
   if (section === 'portfolio') return 'portfolio';
   if (section === 'search') return 'search';
   if (section === 'transfer') return 'transfer';
+  if (section === 'rueckmeldungen') return 'admin-feedback';
   if (section !== 'p') return 'overview';
   switch (page ?? 'repo') {
     case 'start': return 'start';

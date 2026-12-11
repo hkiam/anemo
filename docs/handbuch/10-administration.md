@@ -84,6 +84,11 @@ eines Benutzers oder einer Gruppe. Die Spalte *Rechte* zeigt, wer es hat. System
 - Beim Abruf werden Recht, Rolle und Sensibilität erneut geprüft. Jede Vergabe, jeder Antrag, jede Entscheidung und
   jeder Abruf (mit Prüfsumme des Pakets) wird protokolliert.
 
+### Recht „Rückmeldungen bearbeiten“
+Alle Rückmeldungen aus der Oberfläche sehen, bewerten und beantworten (siehe *Rückmeldungen bearbeiten*). Vergabe wie
+oben im Dialog **Bearbeiten**; Systemadministratoren haben es immer. Für KI-Agenten, die Rückmeldungen über MCP
+abarbeiten, bekommt das Agentenkonto dieses Recht.
+
 ## Projekte & Rechte
 *Administration → Projekte & Rechte*
 - **Sichtbarkeit**: *Intern* (alle Angemeldeten lesen) oder *Eingeschränkt* (nur Mitglieder; Nichtmitglieder
@@ -96,6 +101,10 @@ eines Benutzers oder einer Gruppe. Die Spalte *Rechte* zeigt, wer es hat. System
 - **Nur Zuständige** (Spalte *Nur Zuständige*, Standard aus): Zugewiesene Ausführungen darf nur die zuständige Person
   erfassen. Nicht zugewiesene bleiben für alle mit Rolle *Ausführen* offen, die Testleitung (Rolle *Pflegen*) ist
   ausgenommen. Die Regel gilt in der Durchführung, in der Massenbearbeitung und beim Excel-Rundlauf.
+- **Vier-Augen** (Standard an): Testfälle darf nur freigeben, wer die Version nicht geschrieben hat. Ausschalten (mit
+  Rückfrage) erlaubt Selbstfreigaben für Einzelbetrieb; sie werden gekennzeichnet („ohne zweite Person“) und im
+  Release-Cockpit ausgewiesen. Projektadministratoren schalten die Regel unter *Mitglieder → Projektregeln* um. Jede
+  Änderung der Projektregeln steht im Ereignisprotokoll.
 - **Mitglieder…**: Benutzer bzw. Gruppen mit Rolle (Lesen, Ausführen, Pflegen, Projektadmin).
 - Im Menü **⋯** der Zeile: **✎ Umbenennen …**, **KI-Kontext …**, (bei eingeschränkten Projekten)
   **Zugriffsprotokoll …** und **🗑 Projekt löschen …**.
@@ -393,6 +402,24 @@ Freigabeentscheidung brauchen `confirm: true`.
 *Administration → Projektübertragungen*: offene Freigaben mit Anlass und anfordernder Person, *Freigeben* bzw.
 *Ablehnen* (mit Begründung); mit *alle Vorgänge* das Protokoll aller Exporte und Importe mit Umfang, Größe und
 Stand. Jeder Vorgang steht zusätzlich im Ereignisprotokoll.
+
+## Rückmeldungen bearbeiten
+*Administration → Rückmeldungen* (mit dem Recht *Rückmeldungen bearbeiten* ohne Systemadministration: Menüpunkt
+**Rückmeldungen** in der Kopfzeile). Filter nach Status (*Offen* = neu, angenommen, geplant, in Arbeit), Art und Text.
+Ein Klick öffnet die Rückmeldung mit Beschreibung, Bildschirmfoto, Kontext und Protokoll.
+- **Status**: neu → angenommen → geplant → in Arbeit → erledigt, oder abgelehnt bzw. Duplikat (*Duplikat von* FB-…
+  setzt den Status automatisch).
+- **Priorität**, **Labels** (zum Bündeln gleichartiger Rückmeldungen), **Behoben in** (Version).
+- **Bewertung**: intern – Einschätzung, Ursache, Lösungsvorschlag. Die meldende Person sieht sie nicht.
+- **Antwort**: erscheint bei der meldenden Person unter *Meine bisherigen Rückmeldungen*.
+
+Bildschirmfoto, Protokoll und Kontext stammen aus einem Projekt; wer dieses Projekt nicht sehen darf, bekommt nur Titel
+und Beschreibung (Hinweis „zurückgehalten“). KI-Agenten sehen Bild und Protokoll nur aus Projekten ohne gesperrte
+externe Dienste. Jede Meldung und jede Änderung steht im Ereignisprotokoll.
+
+**Mit Agenten abarbeiten**: Ein Agent mit MCP-Zugang und dem Recht liest offene Rückmeldungen (`list_feedback`),
+schaut sie mit Bildschirmfoto an (`get_feedback`), bündelt Duplikate, schreibt eine Bewertung und setzt Status und
+Priorität (`update_feedback`). Nach der Umsetzung trägt er *Behoben in* und eine Antwort ein.
 
 ## Migration
 *Administration → Migration*: Importläufe aus Jira/Zephyr-Snapshots mit Verifikationsbericht und Herkunft je

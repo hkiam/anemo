@@ -1,3 +1,4 @@
+import type { PendingQuery, Row } from 'postgres';
 import { isGroup } from '../../../../shared/steps/groups.ts';
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../../platform/db.ts';
@@ -106,7 +107,9 @@ export function effectiveDataset(v: Pick<TestCaseVersion, 'format' | 'gherkin' |
 const TC_COLUMNS = (db: Db) => db`
   tc.id, tc.project_id, p.key as project_key, tc.key, tc.legacy_key, tc.folder_id, tc.status, tc.owner,
   tc.current_version, tc.created_at, tc.created_by, tc.updated_at, tc.approved_version, tc.approved_by, tc.approved_at,
-  tc.archived_at, tc.archived_by, tc.estimate_minutes`;
+  tc.archived_at, tc.archived_by, tc.estimate_minutes,
+  -- Selbstfreigabe (Projektregel Vier-Augen-Prinzip aus): freigegeben von der Person, die die Version geschrieben hat
+  (tc.approved_by is not null and tc.approved_by = (select sv.created_by from test_case_version sv where sv.test_case_id = tc.id and sv.version_no = tc.approved_version)) as self_approved`;
 
 const VERSION_COLUMNS = (db: Db) => db`
   v.id, v.test_case_id, v.version_no, v.title, v.format, v.gherkin, v.objective, v.preconditions, v.test_data, v.priority,
@@ -240,8 +243,9 @@ export async function updateTestCaseMeta(db: Db, idOrKey: string, change: MetaCh
     else await registerStatus(db, change.status);
     const [target] = await db<{ category: string }[]>`select category from test_case_status where code = ${change.status}`;
     if (target?.category === 'APPROVED') {
-      // Vier-Augen-Prinzip: Wer die aktuelle Fassung geschrieben hat, gibt sie nicht selbst frei
-      if (opts.enforceWorkflow && tc.version.createdBy === actor) {
+      // Vier-Augen-Prinzip: Wer die aktuelle Fassung geschrieben hat, gibt sie nicht selbst frei – außer die Projektregel
+      // ist ausgeschaltet (Einzelbetrieb); die Selbstfreigabe bleibt dann erkennbar
+      if (opts.enforceWorkflow && tc.version.createdBy === actor && await fourEyes(db, tc.projectId)) {
         throw badRequest(`Vier-Augen-Prinzip: Version v${tc.currentVersion} stammt von Ihnen – die Freigabe muss eine andere Person erteilen.`);
       }
       approval = 'set';
@@ -262,7 +266,8 @@ export async function updateTestCaseMeta(db: Db, idOrKey: string, change: MetaCh
            where id = ${tc.id}`;
   await recordEvent(db, {
     type: EventTypes.TestCaseMetaChanged, aggregateType: 'TestCase', aggregateId: tc.id, actor,
-    payload: { key: tc.key, before: { folderId: tc.folderId, status: tc.status, owner: tc.owner, estimateMinutes: tc.estimateMinutes ?? null }, after: next },
+    payload: { key: tc.key, before: { folderId: tc.folderId, status: tc.status, owner: tc.owner, estimateMinutes: tc.estimateMinutes ?? null }, after: next,
+      ...(approval === 'set' ? { approval: { version: tc.currentVersion, ...(tc.version.createdBy === actor ? { selfApproval: true } : {}) } } : {}) },
   });
   return getTestCase(db, tc.id);
 }
@@ -332,6 +337,16 @@ export interface SearchQuery {
   aql?: string | undefined;
   /** für ich() in der Abfrage */
   actor?: string | undefined;
+  /** Sortierung per Spaltenkopf (FB-5): key|title|status|priority|created|updated|executed, „-“ davor = absteigend */
+  sort?: string | undefined;
+  /** Zeitraum-Schnellfilter (FB-5): Datum von/bis (JJJJ-MM-TT, je einschließlich) für erstellt, geändert oder zuletzt ausgeführt */
+  dateField?: 'created' | 'updated' | 'executed' | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  /** nie bzw. seit mindestens n Tagen nicht ausgeführt (0 = nie ausgeführt) */
+  notExecutedDays?: number | undefined;
+  /** Schnellfilter „Meine“: verantwortlich (owner) bzw. aktuelle Version von mir (changed) */
+  mine?: 'owner' | 'changed' | undefined;
   limit: number;
   offset: number;
 }
@@ -354,9 +369,31 @@ export async function searchTestCases(db: Db, s: SearchQuery): Promise<{ total: 
       : db``;
   const aq = s.aql?.trim() ? await compileTestCaseQuery(db, s.aql, { projectId: s.projectId, actor: s.actor }) : null;
   const archived = s.archived ?? (aq?.mentionsArchived ? 'all' : undefined);
+  const lastRun = db`(select max(x.executed_at) from test_execution x where x.test_case_id = tc.id)`;
+  const dateCol = { created: db`tc.created_at`, updated: db`v.created_at`, executed: lastRun }[s.notExecutedDays !== undefined ? 'executed' : s.dateField ?? 'created'];
+  const local = db`(${dateCol} at time zone 'Europe/Berlin')::date`;
+  const quick = db`
+      ${s.dateField && s.from ? db`and ${local} >= ${s.from}::date` : db``}
+      ${s.dateField && s.to ? db`and ${local} <= ${s.to}::date` : db``}
+      ${s.notExecutedDays === undefined ? db`` : s.notExecutedDays === 0 ? db`and ${lastRun} is null`
+        : db`and coalesce(${local} < (now() at time zone 'Europe/Berlin')::date - ${s.notExecutedDays}::int, true)`}
+      ${s.mine === 'owner' ? db`and tc.owner = ${s.actor ?? ''}` : s.mine === 'changed' ? db`and v.created_by = ${s.actor ?? ''}` : db``}`;
+  const sortCol: Record<string, PendingQuery<Row[]>> = {
+    key: db`length(tc.key)`, title: db`lower(v.title)`, status: db`tc.status`, priority: db`(select pr.sort_order from priority pr where pr.code = v.priority)`,
+    created: db`tc.created_at`, updated: db`v.created_at`, executed: lastRun,
+  };
+  const sortKey = s.sort?.replace(/^-/, '');
+  if (sortKey && !sortCol[sortKey]) throw badRequest(`Sortierung „${s.sort}“ unbekannt (key, title, status, priority, created, updated, executed; „-“ = absteigend)`);
+  const desc = s.sort?.startsWith('-');
+  // Priorität: Sortierung hat Rang 1 (sort_order 1 = höchste) – „absteigend“ zeigt die wichtigsten zuerst
+  const explicitOrder = sortKey
+    ? sortKey === 'priority' ? db`${sortCol.priority!} ${desc ? db`asc` : db`desc`} nulls last,`
+      : sortKey === 'key' ? db`length(tc.key) ${desc ? db`desc` : db`asc`}, tc.key ${desc ? db`desc` : db`asc`},`
+      : db`${sortCol[sortKey]!} ${desc ? db`desc` : db`asc`} nulls last,`
+    : null;
   const rows = await db<(TestCaseListItem & { total: string })[]>`
     select ${TC_COLUMNS(db)}, v.title, v.format, v.priority, v.labels, v.components, jsonb_array_length(v.steps) as step_count,
-           count(*) over () as total
+           v.created_at as changed_at, ${lastRun} as last_executed_at, count(*) over () as total
     from test_case tc
     join project p on p.id = tc.project_id
     join test_case_version v on v.test_case_id = tc.id and v.version_no = tc.current_version
@@ -370,7 +407,8 @@ export async function searchTestCases(db: Db, s: SearchQuery): Promise<{ total: 
       ${s.priority ? db`and v.priority = ${s.priority}` : db``}
       ${archived === 'all' ? db`` : archived === 'only' ? db`and tc.archived_at is not null` : db`and tc.archived_at is null`}
       ${aq ? aq.where : db``}
-    order by ${aq?.order ? db`${aq.order},` : db``} ${q && !keyLike ? db`ts_rank(v.search, websearch_to_tsquery('german', ${q})) desc,` : db``} length(tc.key), tc.key
+      ${quick}
+    order by ${explicitOrder ?? db``} ${aq?.order ? db`${aq.order},` : db``} ${q && !keyLike ? db`ts_rank(v.search, websearch_to_tsquery('german', ${q})) desc,` : db``} length(tc.key), tc.key
     limit ${s.limit} offset ${s.offset}`;
   return {
     total: Number(rows[0]?.total ?? 0),
@@ -459,6 +497,12 @@ export async function bulkUpdate(db: Db, change: BulkChange, actor: string, opts
  * Vier-Augen-Prinzip gilt weiter: Testfälle, deren aktuelle Version von der freigebenden Person stammt, werden
  * übersprungen. Ebenso bereits freigegebene, archivierte und außer Kraft gesetzte Testfälle.
  */
+/** Projektregel „Vier-Augen-Prinzip bei der Freigabe“ (Standard an) */
+async function fourEyes(db: Db, projectId: string): Promise<boolean> {
+  const [p] = await db<{ fourEyesApproval: boolean }[]>`select four_eyes_approval from project where id = ${projectId}`;
+  return p?.fourEyesApproval !== false;
+}
+
 export async function approveTestCases(db: Db, ids: string[], actor: string, opts: { status?: string | undefined; note?: string | undefined } = {}) {
   const [target] = opts.status
     ? await db<{ code: string; category: string }[]>`select code, category from test_case_status where code = ${opts.status} and active`
@@ -467,21 +511,24 @@ export async function approveTestCases(db: Db, ids: string[], actor: string, opt
   const cats = new Map((await db<{ code: string; category: string }[]>`select code, category from test_case_status`).map((x) => [x.code, x.category]));
   const approved: string[] = [];
   const skipped = { own: [] as string[], already: [] as string[], deprecated: [] as string[], archived: [] as string[] };
+  const selfApproved: string[] = [];
   for (const id of ids) {
     const tc = await getTestCase(db, id, { forUpdate: true });
     if (tc.archivedAt) { skipped.archived.push(tc.key); continue; }
     const cat = cats.get(tc.status);
     if (cat === 'DEPRECATED') { skipped.deprecated.push(tc.key); continue; }
     if (cat === 'APPROVED' && tc.approvedVersion === tc.currentVersion) { skipped.already.push(tc.key); continue; }
-    if (tc.version.createdBy === actor) { skipped.own.push(tc.key); continue; }
+    const self = tc.version.createdBy === actor;
+    if (self && await fourEyes(db, tc.projectId)) { skipped.own.push(tc.key); continue; }
+    if (self) selfApproved.push(tc.key);
     await db`update test_case set status = ${target.code}, approved_version = ${tc.currentVersion}, approved_by = ${actor}, approved_at = now(), updated_at = now() where id = ${tc.id}`;
     await recordEvent(db, {
       type: EventTypes.TestCaseMetaChanged, aggregateType: 'TestCase', aggregateId: tc.id, actor,
-      payload: { key: tc.key, before: { status: tc.status }, after: { status: target.code }, approval: { version: tc.currentVersion, bulk: true, note: opts.note ?? null } },
+      payload: { key: tc.key, before: { status: tc.status }, after: { status: target.code }, approval: { version: tc.currentVersion, bulk: true, note: opts.note ?? null, ...(self ? { selfApproval: true } : {}) } },
     });
     approved.push(tc.key);
   }
-  return { status: target.code, approved: approved.length, approvedKeys: approved, skipped };
+  return { status: target.code, approved: approved.length, approvedKeys: approved, skipped, selfApproved };
 }
 
 // ---- Schätzung (geplanter Aufwand) ----

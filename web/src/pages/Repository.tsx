@@ -1,7 +1,7 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ColumnHandle, usePreference } from '../components/Columns.tsx';
 import { useCan } from '../session.tsx';
-import { api, useApi } from '../api.ts';
+import { api, fmtDay, useApi } from '../api.ts';
 import { ErrorNote, Modal, TestCaseStatusBadge, useWorkflow } from '../components/common.tsx';
 import { ReportMenu } from '../components/ReportMenu.tsx';
 import { SavedViews } from '../components/SavedViews.tsx';
@@ -20,6 +20,7 @@ import { PreconditionsDialog } from '../components/Preconditions.tsx';
 import { StepLibraryDialog } from '../components/StepLibrary.tsx';
 import { FieldInputs, PriorityBadge, useFieldDefs, usePriorities } from '../components/Fields.tsx';
 import { createTestSet, TestSetsDialog } from '../components/TestSets.tsx';
+import { type DateField, DATE_FIELD_LABEL, describeWhen, quickAql, quickParams, toAql, WHEN_PRESETS } from '../quickFilters.ts';
 
 interface TreeState {
   /** aufgeklappte Ordner */
@@ -109,6 +110,10 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
   const prio = route.query.get('prio') ?? '';
   const aql = route.query.get('aql') ?? '';
   const archived = (route.query.get('arch') ?? '') as '' | 'all' | 'only';
+  // Schnellfilter (FB-5): Zeitraum, „Meine“, Sortierung per Spaltenkopf
+  const when = route.query.get('when') ?? '';
+  const mine = route.query.get('mine') ?? '';
+  const sort = route.query.get('sort') ?? '';
   const [advanced, setAdvanced] = useState(!!aql);
   const facets = useApi<{ labels: { value: string; n: number }[]; components: { value: string; n: number }[]; testTypes: { value: string; n: number }[];
     priorities: { value: string; n: number }[]; archived: number }>(`/api/projects/${projectKey}/test-case-facets`);
@@ -132,8 +137,10 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
   const [suggest, setSuggest] = useState<null | { title: string; label: string; suggestions: string[]; required?: boolean; hint?: string; unknownHint?: string; confirmLabel?: string; apply: (v: string) => void }>(null);
   const PAGE = 100;
   /** Aktueller Filter als Abfrage-Text (für dynamische Testsets) – dieselben Felder wie die Liste */
-  const currentFilter = () => new URLSearchParams(Object.entries({ q, folder: folderId ?? '', status, type: testType, label, prio, aql }).filter(([, v]) => v)).toString();
-  const hasFilter = !!(q || folderId || status || testType || label || prio || aql);
+  // Zeitraum und „Meine“ gehen als Bedingungen der Abfrage mit (relative Zeiträume bleiben relativ)
+  const currentFilter = () => new URLSearchParams(Object.entries({ q, folder: folderId ?? '', status, type: testType, label, prio,
+    aql: quickAql(when, mine).length ? toAql({ aql, when, mine }) : aql }).filter(([, v]) => v)).toString();
+  const hasFilter = !!(q || folderId || status || testType || label || prio || aql || when || mine);
 
   const folders = useApi<Folder[]>(`/api/projects/${projectKey}/folders`);
   // Spaltenbreiten (Ordner, Liste; der Testfall erhält den Rest) und Ordnerbaum: persönlich gespeichert
@@ -192,6 +199,7 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
   if (prio) params.set('priority', prio);
   if (aql) params.set('aql', aql);
   if (archived) params.set('archived', archived);
+  for (const [k, v] of Object.entries(quickParams(when, mine, sort))) params.set(k, v);
   const list = useApi<{ total: number; items: TestCaseListItem[] }>(`/api/projects/${projectKey}/test-cases?${params}`);
   // Testfälle, die in einem Fokusfenster angelegt oder geändert wurden, erscheinen sofort
   useSync(['testcase'], () => { list.reload(); folders.reload(); facets.reload(); });
@@ -201,11 +209,30 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
     // Nur Filterwechsel springen auf Seite 1 – Öffnen/Schließen eines Testfalls behält die Seite
     if (Object.keys(patch).some((k) => k !== 'tc')) setPage(0);
     navigate(['p', projectKey, 'repo'], { folder: folderId, tc: selected, q: q || null, status: status || null, type: testType || null, label: label || null,
-      prio: prio || null, aql: aql || null, arch: archived || null, ...patch });
+      prio: prio || null, aql: aql || null, arch: archived || null, when: when || null, mine: mine || null, sort: sort || null, ...patch });
   };
 
   const rowHref = (key: string) => href(['p', projectKey, 'repo'], { folder: folderId, tc: key, q: q || null, status: status || null, type: testType || null, label: label || null,
-    prio: prio || null, aql: aql || null, arch: archived || null });
+    prio: prio || null, aql: aql || null, arch: archived || null, when: when || null, mine: mine || null, sort: sort || null });
+  /** Spaltenkopf: erster Klick aufsteigend (Datum: neueste zuerst), zweiter Klick umgekehrt, dritter zurück zur Standardreihenfolge */
+  const sortHeader = (key: string, label: React.ReactNode, className?: string, firstDesc = false) => {
+    const active = sort.replace(/^-/, '') === key;
+    const desc = active && sort.startsWith('-');
+    const next = !active ? (firstDesc ? `-${key}` : key) : (desc !== firstDesc) ? null : (firstDesc ? key : `-${key}`);
+    return (
+      <th className={className} aria-sort={active ? (desc ? 'descending' : 'ascending') : 'none'}>
+        <button type="button" className="th-sort" onClick={() => go({ sort: next })} title={active ? (next ? 'Reihenfolge umkehren' : 'Sortierung aufheben') : 'Danach sortieren'}>
+          {label}<span aria-hidden="true" className="th-sort-mark">{active ? (desc ? ' ▼' : ' ▲') : ' ↕'}</span>
+        </button>
+      </th>
+    );
+  };
+  const customRange = /^(created|updated|executed):[\d-]*\.\.[\d-]*$/.exec(when);
+  const asQuery = () => {
+    const text = toAql({ aql, status, label, prio, when, mine, sort });
+    setAdvanced(true);
+    go({ aql: text || null, status: null, label: null, prio: null, when: null, mine: null, sort: null });
+  };
 
   const bulk = async (body: Record<string, unknown>, what = 'geändert') => {
     try {
@@ -223,7 +250,7 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
   /** Massenänderung erst nach Rückfrage, sobald mehr als ein Testfall betroffen ist (jeder erhält eine neue Version). */
   // Massenfreigabe (Testmanagement): erst zählen (Probelauf), dann nach Rückfrage freigeben
   const approve = async () => {
-    type R = { approved: number; status: string; skipped: { own: string[]; already: string[]; deprecated: string[]; archived: string[] } };
+    type R = { approved: number; status: string; selfApproved?: string[]; skipped: { own: string[]; already: string[]; deprecated: string[]; archived: string[] } };
     try {
       const ids = [...checked];
       const dry = await api<R>('POST', `/api/projects/${projectKey}/test-cases/approve`, { ids, dryRun: true });
@@ -237,7 +264,9 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
       if (!dry.approved) { toast(`Nichts freizugeben${notes.length ? ` – übersprungen: ${notes.join(', ')}` : ''}`, 'info'); return; }
       const note = await askText({
         title: `${plural(dry.approved, 'Testfall', 'Testfälle')} freigeben`, label: 'Vermerk zur Freigabe (optional, steht im Verlauf)', required: false,
-        hint: `Status „${dry.status}“, freigegeben wird jeweils die aktuelle Version.${notes.length ? ` Übersprungen: ${notes.join(', ')}.` : ''}`, confirmLabel: 'Freigeben',
+        hint: `Status „${dry.status}“, freigegeben wird jeweils die aktuelle Version.${notes.length ? ` Übersprungen: ${notes.join(', ')}.` : ''}`
+          + (dry.selfApproved?.length ? ` Davon ${plural(dry.selfApproved.length, 'eigene Version', 'eigene Versionen')}: Das Vier-Augen-Prinzip ist im Projekt ausgeschaltet – sie werden als Selbstfreigabe gekennzeichnet.` : ''),
+        confirmLabel: 'Freigeben',
       });
       if (note === null) return;
       const r = await api<R>('POST', `/api/projects/${projectKey}/test-cases/approve`, { ids, note: note.trim() || undefined });
@@ -443,10 +472,31 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
             <option value="">Alle Prioritäten</option>
             {priorities.map((p) => <option key={p.code} value={p.code}>{p.code} ({facets.data?.priorities.find((x) => x.value === p.code)?.n ?? 0})</option>)}
           </select>}
+          <select value={customRange ? 'custom' : when} aria-label="Zeitraum" style={{ width: 'auto' }}
+            onChange={(e) => go({ when: e.target.value === 'custom' ? 'updated:..' : e.target.value || null })}>
+            <option value="">Beliebiges Datum</option>
+            {[...new Set(WHEN_PRESETS.map((p) => p.group))].map((g) => <optgroup key={g} label={g}>
+              {WHEN_PRESETS.filter((p) => p.group === g).map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}</optgroup>)}
+            <option value="custom">Zeitraum frei wählen …</option>
+          </select>
+          {customRange && <span className="row" style={{ gap: 4 }}>
+            <select aria-label="Datum" value={customRange[1]} style={{ width: 'auto' }} onChange={(e) => go({ when: when.replace(/^\w+/, e.target.value) })}>
+              {(Object.keys(DATE_FIELD_LABEL) as DateField[]).map((f) => <option key={f} value={f}>{DATE_FIELD_LABEL[f]}</option>)}</select>
+            <input type="date" aria-label="von" value={when.split(':')[1]!.split('..')[0]} style={{ width: 'auto' }}
+              onChange={(e) => go({ when: `${customRange[1]}:${e.target.value}..${when.split('..')[1] ?? ''}` })} />
+            <span className="muted">bis</span>
+            <input type="date" aria-label="bis" value={when.split('..')[1] ?? ''} style={{ width: 'auto' }}
+              onChange={(e) => go({ when: `${customRange[1]}:${when.split(':')[1]!.split('..')[0]}..${e.target.value}` })} />
+          </span>}
+          <select value={mine} onChange={(e) => go({ mine: e.target.value || null })} style={{ width: 'auto' }} aria-label="Meine">
+            <option value="">Alle Personen</option><option value="owner">Meine (verantwortlich)</option><option value="changed">Von mir geändert</option>
+          </select>
           {(facets.data?.archived ?? 0) > 0 && <select value={archived} onChange={(e) => go({ arch: e.target.value || null })} style={{ width: 'auto' }} aria-label="Archiv">
             <option value="">ohne archivierte</option><option value="all">mit archivierten</option><option value="only">nur archivierte ({facets.data!.archived})</option>
           </select>}
           <span className="muted" title="Treffer erfüllen alle aktiven Bedingungen: Suchtext UND Abfrage UND Auswahlfilter UND Ordner">{list.data ? plural(list.data.total, 'Treffer', 'Treffer') : 'Lädt …'}</span>
+          {(status || label || prio || when || mine || sort) && <button type="button" className="small ghost" onClick={asQuery}
+            title={`Auswahlfilter, Zeitraum und Sortierung als Abfrage öffnen – zum Anpassen und Lernen der Abfragesprache: ${toAql({ aql, status, label, prio, when, mine, sort })}`}>Als Abfrage öffnen</button>}
           {canEdit && hasFilter && checked.size === 0 && <button className="small ghost" title="Diesen Filter (einschließlich Abfrage und Priorität) als dynamisches Testset speichern"
             onClick={async () => {
               try { await createTestSet(projectKey, 'dynamic', { query: currentFilter() }); } catch (e) { setError(e); }
@@ -462,8 +512,10 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
             {testType && <span className="chip">Testart {testType} <button type="button" className="ghost small chip-x" aria-label="Testartfilter entfernen" onClick={() => go({ type: null })}>✕</button></span>}
             {label && <span className="chip">Label {label} <button type="button" className="ghost small chip-x" aria-label="Labelfilter entfernen" onClick={() => go({ label: null })}>✕</button></span>}
             {prio && <span className="chip">Priorität {prio} <button type="button" className="ghost small chip-x" aria-label="Prioritätsfilter entfernen" onClick={() => go({ prio: null })}>✕</button></span>}
+            {when && !(customRange && !/\d/.test(when)) && <span className="chip">{describeWhen(when)} <button type="button" className="ghost small chip-x" aria-label="Zeitraum entfernen" onClick={() => go({ when: null })}>✕</button></span>}
+            {mine && <span className="chip">{mine === 'owner' ? 'Meine (verantwortlich)' : 'Von mir geändert'} <button type="button" className="ghost small chip-x" aria-label="Filter „Meine“ entfernen" onClick={() => go({ mine: null })}>✕</button></span>}
             {archived && <span className="chip">{archived === 'only' ? 'nur archivierte' : 'mit archivierten'} <button type="button" className="ghost small chip-x" aria-label="Archivfilter entfernen" onClick={() => go({ arch: null })}>✕</button></span>}
-            <button type="button" className="small ghost" onClick={() => { setSearch(''); setAdvanced(false); go({ folder: null, q: null, aql: null, status: null, type: null, label: null, prio: null, arch: null }); }}>Alle Filter zurücksetzen</button>
+            <button type="button" className="small ghost" onClick={() => { setSearch(''); setAdvanced(false); go({ folder: null, q: null, aql: null, status: null, type: null, label: null, prio: null, arch: null, when: null, mine: null }); }}>Alle Filter zurücksetzen</button>
           </div>
         )}
         {canEdit && checked.size > 0 && (
@@ -520,12 +572,13 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
           </div>
         )}
         <ErrorNote error={error ?? list.error} />
-        <div className="table-wrap">
+        <div className="table-wrap tc-list-wrap">
           <table>
             <thead><tr><th style={{ width: 28 }}><input type="checkbox" style={{ width: 'auto' }} aria-label="Alle auf dieser Seite auswählen"
               checked={!!list.data?.items.length && list.data.items.every((i) => checked.has(i.id))}
               onChange={(e) => setChecked((s) => { const n = new Set(s); for (const i of list.data?.items ?? []) e.target.checked ? n.add(i.id) : n.delete(i.id); return n; })} /></th>
-              <th>Schlüssel</th><th>Titel</th><th>Status</th><th className="hide-narrow">Priorität</th><th><abbr title="Anzahl der Schritte">Schr.</abbr></th></tr></thead>
+              {sortHeader('key', 'Schlüssel')}{sortHeader('title', 'Titel')}{sortHeader('status', 'Status')}{sortHeader('priority', 'Priorität', 'hide-narrow', true)}
+              {sortHeader('updated', 'Geändert', 'hide-narrow hide-medium', true)}{sortHeader('executed', 'Ausgeführt', 'hide-narrow hide-medium', true)}<th><abbr title="Anzahl der Schritte">Schr.</abbr></th></tr></thead>
             <tbody>
               {list.data?.items.map((i) => (
                 <tr key={i.id} className={`clickable ${selected === i.key ? 'selected' : ''}`} onClick={() => go({ tc: i.key })}>
@@ -538,6 +591,8 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
                   <td>{i.title}{i.format === 'GHERKIN' && <> <span className="badge ok">Gherkin</span></>}{i.format === 'PLAIN' && <> <span className="badge accent" title="Unstrukturierter Test (Testanweisung als Freitext)">Freitext</span></>}{i.archivedAt && <> <span className="badge neutral" title="archiviert"><span aria-hidden="true">🗄 </span>archiviert</span></>}</td>
                   <td className="small"><TestCaseStatusBadge code={i.status} workflow={workflow} /></td>
                   <td className="small hide-narrow"><PriorityBadge value={i.priority} priorities={priorities} /></td>
+                  <td className="small muted hide-narrow hide-medium" title={i.changedAt ? `aktuelle Version v${i.currentVersion}` : undefined}>{i.changedAt ? fmtDay(i.changedAt) : '–'}</td>
+                  <td className="small muted hide-narrow hide-medium">{i.lastExecutedAt ? fmtDay(i.lastExecutedAt) : <span title="nie ausgeführt">–</span>}</td>
                   <td className="small muted">{i.format === 'CLASSIC' ? i.stepCount : '–'}</td>
                 </tr>
               ))}
@@ -575,7 +630,7 @@ export function Repository({ projectKey, route }: { projectKey: string; route: R
           const p = new URLSearchParams(s.query);
           setSearch(p.get('q') ?? '');
           setAdvanced(!!p.get('aql'));
-          go({ q: p.get('q'), folder: p.get('folder'), status: p.get('status'), type: p.get('type'), label: p.get('label'), prio: p.get('prio'), aql: p.get('aql') });
+          go({ q: p.get('q'), folder: p.get('folder'), status: p.get('status'), type: p.get('type'), label: p.get('label'), prio: p.get('prio'), aql: p.get('aql'), when: null, mine: null });
         } else {
           setChecked(new Set(ids));
           toast(`${plural(ids.length, 'Testfall', 'Testfälle')} aus „${s.name}“ markiert`, 'info');

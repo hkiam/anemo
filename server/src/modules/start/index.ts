@@ -43,15 +43,16 @@ export async function startPage(db: Db, projectId: string, me: string, canEdit: 
         count(*) filter (where e.executed_at >= now() - interval '7 days')::int as executed_week,
         count(*) filter (where e.executed_at >= date_trunc('day', now()) and e.executed_by = ${me})::int as my_today
       from test_execution e join test_cycle c on c.id = e.cycle_id join execution_status s on s.code = e.status
-      where c.project_id = ${projectId}`,
+      where c.project_id = ${projectId} and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null)`,
     // aktive Zyklen: nicht abgeschlossen, mit Ausführungen; zuletzt bearbeitete zuerst
     db<{ id: string; name: string; planId: string | null; planName: string | null; endDate: string | null; total: number; open: number; byStatus: Record<string, number> }[]>`
       select c.id, c.name, c.plan_id, p.name as plan_name, c.end_date, count(e.id)::int as total,
         count(e.id) filter (where s.category in ${db(OPEN)})::int as open,
-        (select jsonb_object_agg(status, n) from (select e2.status, count(*)::int n from test_execution e2 where e2.cycle_id = c.id group by 1) t) as by_status
+        (select jsonb_object_agg(status, n) from (select e2.status, count(*)::int n from test_execution e2 join test_case t2 on t2.id = e2.test_case_id
+          where e2.cycle_id = c.id and t2.archived_at is null group by 1) t) as by_status
       from test_cycle c left join test_plan p on p.id = c.plan_id
       join test_execution e on e.cycle_id = c.id join execution_status s on s.code = e.status
-      where c.project_id = ${projectId} and c.state <> 'closed' and c.archived_at is null
+      where c.project_id = ${projectId} and c.state <> 'closed' and c.archived_at is null and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null)
       group by c.id, p.name
       having count(e.id) filter (where s.category in ${db(OPEN)}) > 0 or max(e.executed_at) > now() - interval '14 days'
       order by max(coalesce(e.executed_at, e.updated_at)) desc nulls last limit 6`,
@@ -75,11 +76,11 @@ export async function startPage(db: Db, projectId: string, me: string, canEdit: 
         select tc.key, v.title, tc.status, v.created_by, v.created_at
         from test_case tc join test_case_version v on v.test_case_id = tc.id and v.version_no = tc.current_version
         join test_case_status s on s.code = tc.status
-        where tc.project_id = ${projectId} and s.category = 'REVIEW' and v.created_by <> ${me} and tc.archived_at is null
+        where tc.project_id = ${projectId} and s.category = 'REVIEW' and (v.created_by <> ${me} or not (select four_eyes_approval from project where id = tc.project_id)) and tc.archived_at is null
         order by v.created_at limit 6`,
       db<{ n: number }[]>`
         select count(*)::int as n from test_case tc join test_case_version v on v.test_case_id = tc.id and v.version_no = tc.current_version
-        join test_case_status s on s.code = tc.status where tc.project_id = ${projectId} and s.category = 'REVIEW' and v.created_by <> ${me} and tc.archived_at is null`,
+        join test_case_status s on s.code = tc.status where tc.project_id = ${projectId} and s.category = 'REVIEW' and (v.created_by <> ${me} or not (select four_eyes_approval from project where id = tc.project_id)) and tc.archived_at is null`,
       db<{ n: number }[]>`
         select count(*)::int as n from test_execution e join test_cycle c on c.id = e.cycle_id
         where c.project_id = ${projectId} and e.review_state in ('pending', 'escalated')`,

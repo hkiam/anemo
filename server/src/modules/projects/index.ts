@@ -18,6 +18,8 @@ export interface Project {
   /** Fehlschlag/Blockade nur mit Befund oder Fehlerverweis */
   requireFailureEvidence?: boolean;
   executeOnlyAssignee?: boolean;
+  /** Vier-Augen-Prinzip bei der Testfall-Freigabe (Standard an); aus = Selbstfreigabe erlaubt, aber ausgewiesen */
+  fourEyesApproval?: boolean;
   /** 'blocked': keine Inhalte an externe Dienste (ADR-0014) */
   externalServices?: 'allowed' | 'blocked';
   createdAt: Date;
@@ -35,7 +37,7 @@ export async function listProjects(db: Db, visible: string[] | null = null): Pro
 }
 
 export async function findProject(db: Db, key: string): Promise<Project | undefined> {
-  const [p] = await db<Project[]>`select id, key, name, description, visibility, external_services, ai_context, require_failure_evidence, execute_only_assignee, created_at from project where key = ${key}`;
+  const [p] = await db<Project[]>`select id, key, name, description, visibility, external_services, ai_context, require_failure_evidence, execute_only_assignee, four_eyes_approval, created_at from project where key = ${key}`;
   return p;
 }
 
@@ -119,14 +121,15 @@ export function projectRoutes(app: Hono, db: Db): void {
   });
   route(app, {
     method: 'put', path: '/api/projects/:key/settings', access: { level: 'manage', project: ({ params }) => ({ kind: 'project', key: params.key! }) }, tag: 'Projekte',
-    summary: 'Projektregeln (Nachweispflicht bei Fehlschlag/Blockade, Ausführung nur durch Zuständige)',
-    body: z.object({ requireFailureEvidence: z.boolean().optional(), executeOnlyAssignee: z.boolean().optional() }),
+    summary: 'Projektregeln (Nachweispflicht bei Fehlschlag/Blockade, Ausführung nur durch Zuständige, Vier-Augen-Prinzip bei der Testfall-Freigabe)',
+    body: z.object({ requireFailureEvidence: z.boolean().optional(), executeOnlyAssignee: z.boolean().optional(), fourEyesApproval: z.boolean().optional() }),
   }, ({ params, body, actor }) => inTx(db, async (tx) => {
     const p = await getProject(tx, params.key!);
-    const before = { requireFailureEvidence: p.requireFailureEvidence !== false, executeOnlyAssignee: p.executeOnlyAssignee === true };
-    const after = { requireFailureEvidence: body.requireFailureEvidence ?? before.requireFailureEvidence, executeOnlyAssignee: body.executeOnlyAssignee ?? before.executeOnlyAssignee };
+    const before = { requireFailureEvidence: p.requireFailureEvidence !== false, executeOnlyAssignee: p.executeOnlyAssignee === true, fourEyesApproval: p.fourEyesApproval !== false };
+    const after = { requireFailureEvidence: body.requireFailureEvidence ?? before.requireFailureEvidence, executeOnlyAssignee: body.executeOnlyAssignee ?? before.executeOnlyAssignee,
+      fourEyesApproval: body.fourEyesApproval ?? before.fourEyesApproval };
     await recordChange(tx, { type: EventTypes.ProjectRulesChanged, aggregateType: 'Project', aggregateId: p.id, actor, before, after });
-    await tx`update project set require_failure_evidence = ${after.requireFailureEvidence}, execute_only_assignee = ${after.executeOnlyAssignee} where id = ${p.id}`;
+    await tx`update project set require_failure_evidence = ${after.requireFailureEvidence}, execute_only_assignee = ${after.executeOnlyAssignee}, four_eyes_approval = ${after.fourEyesApproval} where id = ${p.id}`;
     return getProject(tx, params.key!);
   }));
   route(app, {

@@ -9,7 +9,7 @@ import { HttpError } from '../../platform/http.ts';
 export type Role = 'VIEWER' | 'TESTER' | 'DESIGNER' | 'PROJECT_ADMIN';
 export type Level = 'read' | 'execute' | 'edit' | 'manage';
 /** Instanzweite Rechte neben den Rollen je Projekt (Vergabe durch die Systemadministration, ADR-0027) */
-export const PERMISSIONS = ['PROJECT_TRANSFER'] as const;
+export const PERMISSIONS = ['PROJECT_TRANSFER', 'FEEDBACK_TRIAGE'] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 const RANK: Record<Role, number> = { VIEWER: 1, TESTER: 2, DESIGNER: 3, PROJECT_ADMIN: 4 };

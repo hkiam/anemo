@@ -165,7 +165,8 @@ export async function configurationStats(db: Db, projectId: string, planId?: str
       select dimension, value, count(distinct id)::int as cycles from cyc group by 1, 2
     ), statuses as (
       select dimension, value, jsonb_object_agg(status, n) as by_status from (
-        select cyc.dimension, cyc.value, e.status, count(*)::int as n from cyc join test_execution e on e.cycle_id = cyc.id group by 1, 2, 3
+        select cyc.dimension, cyc.value, e.status, count(*)::int as n from cyc join test_execution e on e.cycle_id = cyc.id
+        where true and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null) group by 1, 2, 3
       ) x group by 1, 2
     )
     select c.dimension, c.value, c.cycles, coalesce(s.by_status, '{}'::jsonb) as by_status

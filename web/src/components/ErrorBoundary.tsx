@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { openFeedback } from './Feedback.tsx';
 
 interface State { error: Error | null; info: string | null }
 
@@ -34,6 +35,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
         <div className="row">
           <button className="primary" onClick={() => this.setState({ error: null, info: null })}>Erneut versuchen</button>
           <button onClick={() => window.location.reload()}>Seite neu laden</button>
+          {/* nur innerhalb der Anwendung – beim Absturz des Ganzen fehlt die Seitenleiste */}
+          {this.props.area !== 'Anwendung' && <button onClick={() => void openFeedback({ kind: 'BUG', title: `Fehler in der Ansicht: ${error.message}`.slice(0, 200) })}>Fehler melden …</button>}
           <a className="btn" href="#/">Zur Startseite</a>
         </div>
         <details><summary>Technische Details</summary>

@@ -14,6 +14,16 @@ die Ausführungsliste neben der Durchführung.
 - Filter: **Status**, **Testart** (Unit, Integration, System, UAT … aus Zephyr), **Label**, **Priorität**, Ordner (mit
   Unterordnern). Gibt es archivierte Testfälle, wählt ein weiterer Filter *ohne archivierte*, *mit archivierten* oder
   *nur archivierte*.
+- **Zeitraum**: *Erstellt*, *Geändert* oder *Ausgeführt* in den letzten 7 bzw. 30 Tagen oder in diesem Jahr,
+  *seit über 90 Tagen* bzw. *über einem Jahr nicht ausgeführt*, *nie ausgeführt* oder **Zeitraum frei wählen …** (Datum
+  von/bis). **Meine**: *verantwortlich* (Owner = ich) oder *von mir geändert* (aktuelle Version).
+- **Sortieren** per Klick auf die Spaltenköpfe *Schlüssel*, *Titel*, *Status*, *Priorität*, *Geändert* und *Ausgeführt*:
+  erster Klick sortiert (Datum und Priorität: neueste bzw. wichtigste zuerst), zweiter kehrt um, dritter hebt die
+  Sortierung auf. Die Spalten *Geändert* (Datum der aktuellen Version) und *Ausgeführt* (zuletzt, über alle Zyklen)
+  zeigen das Datum.
+- **Als Abfrage öffnen** übernimmt Auswahlfilter, Zeitraum, „Meine“ und Sortierung in die Abfragesprache – zum
+  Anpassen oder um die Schreibweise zu lernen. Als Testset gespeichert bleiben relative Zeiträume relativ
+  („letzte 7 Tage“ wandert mit).
 - **⌕ Abfrage** öffnet die erweiterte Suche mit der Abfragesprache (siehe unten).
 - **☆ Ansichten**: die aktuelle Filterung speichern, für sich oder mit „Pflegen“ für das ganze Projekt.
 
@@ -44,7 +54,8 @@ Verknüpfung gilt UND. Freie Wörter durchsuchen den Text. Englische Schreibweis
 **Wichtige Felder für Testfälle:** `text`, `schlüssel`, `titel`, `status`, `kategorie` (Entwurf, Review,
 Freigegeben, Veraltet), `priorität`, `label`, `komponente`, `ordner` (`=` Pfad mit Unterordnern wie `A/B`, `~` Teil
 eines Namens), `owner`, `erstellt`, `ersteller`, `geändert`, `geändertvon`, `version`, `format`, `schritte`,
-`schätzung`, `parametrisiert`, `testart`, `anforderung`, `fehler`, `verweis`, `ergebnis` (letztes Ergebnis),
+`schätzung`, `parametrisiert`, `testart`, `anforderung`, `fehler`, `verweis`, `tickettyp` (Vorgangstyp eines
+verknüpften Tickets, auch `verweis.typ`, z. B. `tickettyp = Bug`), `ergebnis` (letztes Ergebnis),
 `ausgeführt`, `ausgeführtvon`, `zyklus`, `archiviert`. `format` kennt `klassisch`, `gherkin` und `freitext`. Eigene Felder: `feld.Team` bzw. `feld."Name mit Leerzeichen"`.
 
 **Sortieren:** `SORTIERT NACH feld` mit `AUF` (aufsteigend, Standard) oder `AB` (absteigend), mehrere Felder mit Komma.
@@ -194,7 +205,9 @@ Im Kopf des Testfalls steht **⏱** mit dem geplanten Aufwand je Ausführung; **
 ## Archivieren und löschen
 Im Menü **⋯** des Testfalls:
 - **🗄 Archivieren**: blendet den Testfall in Listen, Testsets und der Zyklusauswahl aus. Inhalte, Versionen und
-  Ergebnisse bleiben erhalten. **↺ Wiederherstellen** (oder *Wiederherstellen* im Hinweis) holt ihn zurück.
+  Ergebnisse bleiben erhalten. Archivierte Testfälle gehören nicht mehr zur Testbasis: Release-Cockpit, Berichte,
+  Burn-down und Fortschritt von Plänen und Zyklen zählen sie nicht mit. In Zyklen bleiben ihre Ausführungen sichtbar
+  (Kennzeichen *archiviert*); neu einplanen lassen sie sich nicht. **↺ Wiederherstellen** (oder *Wiederherstellen* im Hinweis) holt ihn zurück.
 - **🗑 Endgültig löschen …** (nur Projektadmin): löscht alle Versionen, Verweise und Anhänge. Zur Bestätigung den
   Schlüssel eingeben. Möglich nur, wenn der Testfall **nie in einem Zyklus** eingeplant war; sonst archivieren.
 - **⎘ Kopieren** legt einen neuen Testfall mit gleichem Inhalt als Entwurf an.
@@ -246,12 +259,16 @@ die im Workflow erlaubten Wechsel an. Übernommene Jira-Status sind frei wechsel
 festlegt.
 
 **Vier-Augen-Prinzip:** Freigeben darf nicht, wer die aktuelle Version geschrieben hat. Die Freigabe gilt für eine
-Version („✓ freigegeben v3 von …“ im Kopf). Eine neue Version eines freigegebenen Testfalls geht automatisch zurück in
+Version („✓ freigegeben v3 von …“ im Kopf). Für Projekte ohne zweite prüfende Person (Einzelbetrieb) lässt sich die
+Projektregel **Vier-Augen-Prinzip** ausschalten (Projekt- bzw. Systemadministration, siehe *Projekte & Rechte*). Dann
+darf auch die Autorin bzw. der Autor freigeben; solche Freigaben tragen im Kopf den Hinweis **ohne zweite Person**,
+stehen als Selbstfreigabe im Ereignisprotokoll und erscheinen im Release-Cockpit getrennt als Restrisiko. Eine neue Version eines freigegebenen Testfalls geht automatisch zurück in
 den Review, die Freigabe entfällt. Werden Testfälle im Status *Entwurf* oder *Review* in einen Zyklus aufgenommen,
 weist Anemo darauf hin; *veraltete* Testfälle werden nicht aufgenommen.
 
 **Massenfreigabe** (Rolle *Projektadmin*): Testfälle in der Liste auswählen (auch „alle Treffer“ einer Abfrage) →
-**✓ Freigeben …**. Anemo zählt vorher, was freigegeben wird, und überspringt eigene Versionen (Vier-Augen-Prinzip),
+**✓ Freigeben …**. Anemo zählt vorher, was freigegeben wird, und überspringt eigene Versionen (Vier-Augen-Prinzip; ist
+die Projektregel aus, werden sie als Selbstfreigabe gekennzeichnet freigegeben),
 bereits freigegebene, archivierte und veraltete Testfälle. Ein optionaler Vermerk steht im Verlauf. Die Zwischenschritte
 des Workflows (z. B. Review) entfallen dabei – deshalb nur mit der Rolle *Projektadmin*.
 
@@ -305,8 +322,9 @@ exportieren, in Excel bearbeiten und per Schlüssel wieder importieren.
 - einem **GitLab-Merge-Request/-Commit**;
 - einem **Jira-Ticket** (Schlüssel eingeben).
 
-Die Art der Beziehung ist z. B. Anforderung, Story, Epic oder Fehler. Titel und Status der Tickets werden
-regelmäßig aktualisiert. Je Art eine Liste mit einer Zeile pro Ticket: Schlüssel, Titel, Schweregrad und Status
+Die Art der Beziehung ist z. B. Anforderung, Story, Epic oder Fehler. Titel, Status und **Vorgangstyp** der Tickets
+(Jira: Bug, Story, Aufgabe …; OpenProject: Typ des Arbeitspakets) werden regelmäßig aktualisiert; der Typ steht am
+Verweis und ist in der Abfragesprache als `tickettyp` filterbar. Je Art eine Liste mit einer Zeile pro Ticket: Schlüssel, Titel, Schweregrad und Status
 (offene farbig, erledigte bzw. abgelehnte grau, offene zuerst). Ab neun Einträgen gibt es die Filter **Alle / Offen /
 Erledigt**, ein Suchfeld und **Alle n anzeigen**. **⋯** je Zeile: *Alle Stellen mit diesem Verweis* (🔎), Schweregrad
 setzen, Status (nur bei freien Links) und *Verknüpfung lösen*.

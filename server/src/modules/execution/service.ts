@@ -85,6 +85,8 @@ export interface Iteration { index: number; values: Record<string, string>; stat
 
 export interface ExecutionListItem extends TestExecution {
   testCaseKey: string; legacyKey: string | null; title: string; versionNo: number; currentVersion: number;
+  /** Testfall archiviert: Ausführung bleibt sichtbar, zählt aber nicht zum Fortschritt */
+  testCaseArchived?: boolean;
   defects: ExternalReference[];
 }
 
@@ -239,7 +241,7 @@ export async function updateCycle(db: Db, id: string, c: CycleInput, actor = 'sy
 export async function listCycles(db: Db, projectId: string): Promise<CycleWithProgress[]> {
   const rows = await db<(TestCycle & { byStatus: Record<string, number> | null })[]>`
     select c.*, (select jsonb_object_agg(status, n) from (
-              select status, count(*)::int as n from test_execution e where e.cycle_id = c.id group by status) s) as by_status
+              select status, count(*)::int as n from test_execution e where e.cycle_id = c.id and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null) group by status) s) as by_status
     from test_cycle c where c.project_id = ${projectId}
     order by c.start_date desc nulls last, c.name`;
   return rows.map((r) => {
@@ -826,14 +828,14 @@ export interface PlanWithStats extends TestPlan {
 export async function listPlansWithStats(db: Db, projectId: string): Promise<PlanWithStats[]> {
   const rows = await db<(PlanWithStats & { byStatus: Record<string, number> | null })[]>`
     select p.*,
-      (select count(*)::int from test_cycle c where c.plan_id = p.id) as cycle_count,
+      (select count(*)::int from test_cycle c where c.plan_id = p.id and c.archived_at is null) as cycle_count,
       (select min(c.start_date) from test_cycle c where c.plan_id = p.id) as first_date,
       -- Aktivität: geplantes Zyklusende oder (wenn Zyklen undatiert sind) die letzte tatsächliche Ausführung
       greatest((select max(coalesce(c.end_date, c.start_date)) from test_cycle c where c.plan_id = p.id),
                (select max(e.executed_at)::date from test_execution e join test_cycle c on c.id = e.cycle_id where c.plan_id = p.id)) as last_date,
       (select jsonb_object_agg(status, n) from (
          select e.status, count(*)::int as n from test_execution e join test_cycle c on c.id = e.cycle_id
-         where c.plan_id = p.id group by e.status) s) as by_status
+         where c.plan_id = p.id and c.archived_at is null and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null) group by e.status) s) as by_status
     from test_plan p where p.project_id = ${projectId}
     order by last_date desc nulls last, p.name desc`;
   return rows.map((r) => {
@@ -865,7 +867,7 @@ export interface CycleQuery {
 export async function searchCycles(db: Db, q: CycleQuery): Promise<{ total: number; items: CycleWithProgress[] }> {
   const text = q.q?.trim();
   const stats = db`(select jsonb_object_agg(status, n) from (
-      select status, count(*)::int as n from test_execution e where e.cycle_id = c.id group by status) s)`;
+      select status, count(*)::int as n from test_execution e where e.cycle_id = c.id and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null) group by status) s)`;
   const rows = await db<(TestCycle & { byStatus: Record<string, number> | null; total: string; planName: string | null; lastExecutedAt: Date | null })[]>`
     select c.*, p.name as plan_name, ${stats} as by_status, last.executed_at as last_executed_at, count(*) over () as total
     from test_cycle c left join test_plan p on p.id = c.plan_id
@@ -881,10 +883,10 @@ export async function searchCycles(db: Db, q: CycleQuery): Promise<{ total: numb
       ${q.archived === 'all' ? db`` : q.archived === 'only' ? db`and c.archived_at is not null` : db`and c.archived_at is null`}
       ${q.from ? db`and coalesce(c.end_date, c.start_date) >= ${q.from}` : db``}
       ${q.to ? db`and c.start_date <= ${q.to}` : db``}
-      ${q.state === 'open' ? db`and exists (select 1 from test_execution e where e.cycle_id = c.id and e.status in ${codesOf(db, 'OPEN', 'IN_PROGRESS')})` : db``}
-      ${q.state === 'failed' ? db`and exists (select 1 from test_execution e where e.cycle_id = c.id and e.status in ${codesOf(db, 'FAILED', 'BLOCKED')})` : db``}
-      ${q.state === 'done' ? db`and exists (select 1 from test_execution e where e.cycle_id = c.id)
-                                and not exists (select 1 from test_execution e where e.cycle_id = c.id and e.status in ${codesOf(db, 'OPEN', 'IN_PROGRESS')})` : db``}
+      ${q.state === 'open' ? db`and exists (select 1 from test_execution e where e.cycle_id = c.id and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null) and e.status in ${codesOf(db, 'OPEN', 'IN_PROGRESS')})` : db``}
+      ${q.state === 'failed' ? db`and exists (select 1 from test_execution e where e.cycle_id = c.id and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null) and e.status in ${codesOf(db, 'FAILED', 'BLOCKED')})` : db``}
+      ${q.state === 'done' ? db`and exists (select 1 from test_execution e where e.cycle_id = c.id and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null))
+                                and not exists (select 1 from test_execution e where e.cycle_id = c.id and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null) and e.status in ${codesOf(db, 'OPEN', 'IN_PROGRESS')})` : db``}
     order by coalesce(c.start_date, last.executed_at::date) desc nulls last, c.name
     limit ${q.limit} offset ${q.offset}`;
   return {
@@ -936,7 +938,7 @@ export async function queryExecutions(db: Db, q: ExecutionQuery) {
     executedAt: db`e.executed_at desc nulls last, e.order_no`,
   }[q.sort ?? 'order'];
   const rows = await db<(Omit<ExecutionListItem, 'defects'> & { total: string })[]>`
-    select e.*, tc.key as test_case_key, tc.legacy_key, v.title, v.version_no, tc.current_version, count(*) over () as total
+    select e.*, tc.key as test_case_key, tc.legacy_key, v.title, v.version_no, tc.current_version, tc.archived_at is not null as test_case_archived, count(*) over () as total
     from test_execution e
     join test_case tc on tc.id = e.test_case_id
     join test_case_version v on v.id = e.test_case_version_id
@@ -946,14 +948,15 @@ export async function queryExecutions(db: Db, q: ExecutionQuery) {
   const defects = await listReferencesForOwners(db, 'TEST_EXECUTION', rows.map((r) => r.id));
   const [agg] = await db<{ byStatus: Record<string, number> | null; byAssignee: Record<string, number> | null; durationSeconds: number;
     plannedMinutes: number; remainingMinutes: number; withoutEstimate: number }[]>`
-    select (select jsonb_object_agg(status, n) from (select status, count(*)::int as n from test_execution where cycle_id = ${q.cycleId} group by 1) s) as by_status,
-           (select jsonb_object_agg(coalesce(assignee, '-'), n) from (select assignee, count(*)::int as n from test_execution where cycle_id = ${q.cycleId} group by 1) a) as by_assignee,
+    -- Fortschritt ohne archivierte Testfälle (sie bleiben in der Liste sichtbar und markiert)
+    select (select jsonb_object_agg(status, n) from (select status, count(*)::int as n from test_execution e where e.cycle_id = ${q.cycleId} and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null) group by 1) s) as by_status,
+           (select jsonb_object_agg(coalesce(assignee, '-'), n) from (select assignee, count(*)::int as n from test_execution e where e.cycle_id = ${q.cycleId} and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null) group by 1) a) as by_assignee,
            (select coalesce(sum(duration_seconds), 0)::int from test_execution where cycle_id = ${q.cycleId}) as duration_seconds,
            -- geplanter Aufwand aus den Schätzungen der Testfälle; Rest = noch offene Ausführungen
-           (select coalesce(sum(t.estimate_minutes), 0)::int from test_execution x join test_case t on t.id = x.test_case_id where x.cycle_id = ${q.cycleId}) as planned_minutes,
+           (select coalesce(sum(t.estimate_minutes), 0)::int from test_execution x join test_case t on t.id = x.test_case_id where x.cycle_id = ${q.cycleId} and t.archived_at is null) as planned_minutes,
            (select coalesce(sum(t.estimate_minutes), 0)::int from test_execution x join test_case t on t.id = x.test_case_id join execution_status s on s.code = x.status
-              where x.cycle_id = ${q.cycleId} and s.category in ('OPEN', 'IN_PROGRESS')) as remaining_minutes,
-           (select count(*)::int from test_execution x join test_case t on t.id = x.test_case_id where x.cycle_id = ${q.cycleId} and t.estimate_minutes is null) as without_estimate`;
+              where x.cycle_id = ${q.cycleId} and t.archived_at is null and s.category in ('OPEN', 'IN_PROGRESS')) as remaining_minutes,
+           (select count(*)::int from test_execution x join test_case t on t.id = x.test_case_id where x.cycle_id = ${q.cycleId} and t.archived_at is null and t.estimate_minutes is null) as without_estimate`;
   return {
     total: Number(rows[0]?.total ?? 0),
     durationSeconds: agg?.durationSeconds ?? 0,

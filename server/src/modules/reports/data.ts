@@ -47,6 +47,10 @@ export interface ExecutionRow {
   outdated: boolean;
   /** Workflow-Kategorie der Testspezifikation (DRAFT/REVIEW = ungeprüft) */
   specCategory: string | null;
+  /** Testspezifikation ohne zweite Person freigegeben (Projektregel Vier-Augen aus) */
+  selfApproved?: boolean;
+  /** Testfall archiviert (nur mit includeArchived) */
+  testCaseArchived?: boolean;
   testCaseId: string;
 }
 export interface CycleInfo {
@@ -83,9 +87,13 @@ export interface CompletionReport extends Meta {
   knownDefects: (DefectRef & { executions: number; sessions: number })[];
   /** archivierte Zyklen des Plans – nicht Teil der Testbasis */
   archivedCycles: number;
+  /** archivierte Testfälle mit Ausführungen in nicht archivierten Zyklen des Plans – nicht mitgezählt */
+  archivedTestCases: number;
   coverage: { totals: Record<CoverageState, number>; requirements: number; deferred: number; withoutRequirement: number };
   changedNotTested: { key: string; title: string; testedVersion: number; currentVersion: number; changedAt: Date; changedBy: string; changeNote: string | null; risk: number }[];
   unreviewedSpec: { key: string; title: string }[];
+  /** Selbstfreigaben (Vier-Augen-Prinzip im Projekt aus) */
+  selfApprovedSpec: { key: string; title: string }[];
   openFindings: { session: string; text: string }[];
   effortSeconds: number;
   releaseDecision: {
@@ -407,21 +415,24 @@ async function attachmentsOf(db: Db, ownerType: string, ownerIds: string[]): Pro
  * Ausführungen mit Version, Schritten, Defects und Anhängen (eine Abfrage je Art, nicht je Zeile).
  * `light`: ohne Fehler und Anhänge (für Abdeckungsberechnungen).
  */
-async function executionRows(db: Db, where: { cycleIds: string[] }, withSteps: boolean, o: { light?: boolean } = {}): Promise<ExecutionRow[]> {
+async function executionRows(db: Db, where: { cycleIds: string[] }, withSteps: boolean, o: { light?: boolean; includeArchived?: boolean } = {}): Promise<ExecutionRow[]> {
   if (!where.cycleIds.length) return [];
   const rows = await db<{
     id: string; cycleId: string; cycleName: string; testCaseId: string; key: string; legacyKey: string | null; title: string; versionNo: number; format: 'CLASSIC' | 'GHERKIN' | 'PLAIN'; gherkin: string | null;
     steps: { id: string; action: string; data: string; expected: string }[]; status: string; assignee: string | null; executedBy: string | null;
     executedAt: Date | null; comment: string | null; stepResults: { stepId: string; status: string; comment?: string }[];
     iterations: { index: number; values: Record<string, string>; status: string; comment?: string | null; stepResults?: { stepId: string; status: string; comment?: string }[] }[]; durationSeconds: number;
-    reviewState: string | null; configuration: Record<string, string[]> | null; currentVersion: number; specCategory: string | null; versionId: string;
+    reviewState: string | null; configuration: Record<string, string[]> | null; currentVersion: number; specCategory: string | null; versionId: string; selfApproved: boolean; testCaseArchived: boolean;
   }[]>`
     select e.id, e.test_case_version_id as version_id, e.cycle_id, c.name as cycle_name, tc.id as test_case_id, tc.key, tc.legacy_key, v.title, v.version_no, v.format, v.gherkin, v.steps, e.status, e.assignee,
            e.executed_by, e.executed_at, e.comment, e.step_results, e.iterations, e.duration_seconds, e.review_state, c.configuration, tc.current_version,
-           (select st.category from test_case_status st where st.code = tc.status) as spec_category
+           (select st.category from test_case_status st where st.code = tc.status) as spec_category,
+           (tc.approved_by is not null and tc.approved_by = (select sv.created_by from test_case_version sv where sv.test_case_id = tc.id and sv.version_no = tc.approved_version)) as self_approved, tc.archived_at is not null as test_case_archived
     from test_execution e join test_cycle c on c.id = e.cycle_id join test_case tc on tc.id = e.test_case_id
     join test_case_version v on v.id = e.test_case_version_id
     where e.cycle_id = any(${where.cycleIds}::uuid[])
+      -- archivierte Testfälle gehören nicht zur Testbasis (Ausführungshistorie bleibt; Testprotokoll eines Zyklus zeigt sie)
+      ${o.includeArchived ? db`` : db`and tc.archived_at is null`}
     order by c.start_date nulls last, c.name, e.order_no, tc.key`;
   const ids = rows.map((r) => r.id);
   const defects = o.light ? [] : await db<{ ownerId: string; provider: string; externalKey: string; title: string | null; status: string | null; url: string | null }[]>`
@@ -454,7 +465,7 @@ async function executionRows(db: Db, where: { cycleIds: string[] }, withSteps: b
       testCaseAttachments: tcAtts.get(r.testCaseId) ?? [],
       iterations: (r.iterations ?? []).map((i) => ({ index: i.index, values: i.values, status: i.status, comment: i.comment ?? null, stepResults: i.stepResults ?? [] })),
       durationSeconds: r.durationSeconds ?? 0, testCaseId: r.testCaseId,
-      reviewState: r.reviewState, configKey: canonicalCfg(r.configuration), outdated: r.versionNo !== r.currentVersion, specCategory: r.specCategory,
+      reviewState: r.reviewState, configKey: canonicalCfg(r.configuration), outdated: r.versionNo !== r.currentVersion, specCategory: r.specCategory, selfApproved: r.selfApproved, testCaseArchived: r.testCaseArchived,
       stepNos: stepNumbers(r.steps as { id?: string }[]),
       steps: withSteps
         ? withNumbers(resolved.get(r.versionId) ?? executionSteps({ format: r.format, gherkin: r.gherkin, steps: r.steps } as never)).map(({ s, no }) => ({
@@ -487,7 +498,7 @@ const n = (count: number, one: string, many: string) => `${count} ${count === 1 
 export async function testLog(db: Db, cycleId: string, actor: string, opts: { steps: boolean }): Promise<TestLog> {
   const { projectId, ...cycle } = await cycleInfo(db, cycleId);
   const m = await meta(db, projectId, actor);
-  const executions = await executionRows(db, { cycleIds: [cycleId] }, opts.steps);
+  const executions = await executionRows(db, { cycleIds: [cycleId] }, opts.steps, { includeArchived: true });
   const sessions = (await listSessions(db, [cycleId])).map((s) => ({
     id: s.id, charter: s.charter, areas: s.areas, tester: s.tester, status: s.status, durationSeconds: s.elapsedSeconds, timeboxMinutes: s.timeboxMinutes,
     summary: s.summary, findings: s.findings.map((f) => ({ kind: f.kind, text: f.text, defectKey: f.defectKey ?? null, testCaseKey: f.testCaseKey ?? null })),
@@ -505,8 +516,14 @@ export async function completionReport(db: Db, planId: string, actor: string, op
     select id, name, description, release, build, environment, start_date, end_date, configuration
     from test_cycle where plan_id = ${planId} and archived_at is null order by start_date nulls last, name`;
   const [arch] = await db<{ n: number }[]>`select count(*)::int as n from test_cycle where plan_id = ${planId} and archived_at is not null`;
+  // archivierte Testfälle mit Ausführungen in diesem Plan (nicht Teil der Testbasis, nur als Anzahl genannt)
+  const [archTc] = await db<{ n: number }[]>`select count(distinct e.test_case_id)::int as n from test_execution e join test_cycle c on c.id = e.cycle_id
+    join test_case tc on tc.id = e.test_case_id where c.plan_id = ${planId} and c.archived_at is null and tc.archived_at is not null`;
   const cycleIds = rows.map((r) => r.id);
-  const all = await executionRows(db, { cycleIds }, opts.steps);
+  // Ausführungen archivierter Testfälle: nicht Teil der Testbasis – ihre verknüpften Fehler bleiben aber Produktfehler
+  // (offene Fehler, bekannte Fehler, Kriterium „offene Fehler ≤ n“)
+  const withArchived = await executionRows(db, { cycleIds }, opts.steps, { includeArchived: true });
+  const all = withArchived.filter((e) => !e.testCaseArchived);
   const byCycle = new Map<string, string[]>();
   for (const e of all) (byCycle.get(e.cycleId) ?? byCycle.set(e.cycleId, []).get(e.cycleId)!).push(e.status);
   const dims = await loadDimensions(db);
@@ -526,8 +543,10 @@ export async function completionReport(db: Db, planId: string, actor: string, op
   const withIssues = current.filter((e) => cat.get(e.status) === 'PASSED_WITH_ISSUES');
   const knownFailures = current.filter((e) => cat.get(e.status) === 'KNOWN_FAILURE');
   const unreviewedSpec = current.filter((e) => e.specCategory === 'DRAFT' || e.specCategory === 'REVIEW');
+  // Selbstfreigaben (FB-3): freigegeben, aber ohne zweite Person – getrennt ausweisen, keine Vier-Augen-Prüfung vortäuschen
+  const selfApprovedSpec = current.filter((e) => e.specCategory === 'APPROVED' && e.selfApproved);
   const defectMap = new Map<string, DefectRef & { executions: number; sessions: number }>();
-  for (const e of all) for (const d of e.defects) {
+  for (const e of withArchived) for (const d of e.defects) {
     const k = `${d.provider}:${d.key}`;
     const x = defectMap.get(k) ?? { ...d, executions: 0, sessions: 0 };
     x.executions++;
@@ -552,13 +571,13 @@ export async function completionReport(db: Db, planId: string, actor: string, op
   const knownDefects = defects.filter((d) => defectResolution(d.status) === 'rejected');
   const [rev] = await db<{ pending: number; escalated: number }[]>`
     select count(*) filter (where e.review_state = 'pending')::int as pending, count(*) filter (where e.review_state = 'escalated')::int as escalated
-    from test_execution e where e.cycle_id = any(${cycleIds}::uuid[])`;
+    from test_execution e where e.cycle_id = any(${cycleIds}::uuid[]) and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null)`;
   const trace = await traceability(db, planId, actor, { rows: all });
   const changed = await changedNotTested(db, planId);
   const openFindings = sessions.flatMap((s) => s.findings.filter((f) => f.kind === 'bug' && !f.defectKey).map((f) => ({ session: s.charter, text: f.text })));
   const summary = { ...summarize(m.statuses, current.map((e) => e.status)), testCases: current.length };
   const byConfiguration = configurationView(all, cat, m.statuses, dims);
-  const [eff] = await db<{ seconds: number }[]>`select coalesce(sum(duration_seconds), 0)::int as seconds from test_execution where cycle_id = any(${cycleIds}::uuid[])`;
+  const [eff] = await db<{ seconds: number }[]>`select coalesce(sum(e.duration_seconds), 0)::int as seconds from test_execution e where e.cycle_id = any(${cycleIds}::uuid[]) and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null)`;
 
   // Ausstiegskriterien (strukturiert am Testplan) – je Kriterium erfüllt/nicht erfüllt
   const ec = (plan.exitCriteria ?? {}) as ExitCriteria;
@@ -580,6 +599,7 @@ export async function completionReport(db: Db, planId: string, actor: string, op
   if (knownFailures.length) risks.push(`${n(knownFailures.length, 'Testfall', 'Testfälle')} fehlgeschlagen mit dokumentiertem bekanntem Fehler: ${knownFailures.slice(0, 8).map((e) => e.testCaseKey).join(', ')}${knownFailures.length > 8 ? ' …' : ''}`);
   if (withIssues.length) risks.push(`${n(withIssues.length, 'Testfall', 'Testfälle')} bestanden mit Einschränkung/Mangel`);
   if (openFindings.length) risks.push(`${n(openFindings.length, 'Fehlerfund', 'Fehlerfunde')} aus explorativen Sitzungen ohne Ticket`);
+  if (selfApprovedSpec.length) risks.push(`${n(selfApprovedSpec.length, 'Testfall', 'Testfälle')} ohne zweite Person freigegeben (Selbstfreigabe, Vier-Augen-Prinzip im Projekt ausgeschaltet)`);
   if (unreviewedSpec.length) risks.push(`${n(unreviewedSpec.length, 'Testfall', 'Testfälle')} mit ungeprüfter Testspezifikation (Entwurf/Review) ausgeführt`);
 
   // Empfehlung (regelbasiert): keine Aussage ohne bestandene Tests; Fehlschläge oder verfehlte Ausstiegskriterien
@@ -606,8 +626,8 @@ export async function completionReport(db: Db, planId: string, actor: string, op
       assessmentBy: plan.assessmentBy ?? null, assessmentAt: plan.assessmentAt ?? null, assessmentAi: plan.assessmentAi ?? null },
     cycles, current: summary,
     problems, knownFailures, retestPending, byConfiguration, openItems, defects, assessment: { recommendation, reasons },
-    criteria, risks, knownDefects, archivedCycles: arch?.n ?? 0, coverage: { totals: trace.totals, requirements: trace.requirements.length, deferred: trace.deferred.length, withoutRequirement: trace.testsWithoutRequirement.length },
-    changedNotTested: changed, unreviewedSpec: unreviewedSpec.map((e) => ({ key: e.testCaseKey, title: e.title })), openFindings, effortSeconds: eff?.seconds ?? 0,
+    criteria, risks, knownDefects, archivedCycles: arch?.n ?? 0, archivedTestCases: archTc?.n ?? 0, coverage: { totals: trace.totals, requirements: trace.requirements.length, deferred: trace.deferred.length, withoutRequirement: trace.testsWithoutRequirement.length },
+    changedNotTested: changed, unreviewedSpec: unreviewedSpec.map((e) => ({ key: e.testCaseKey, title: e.title })), selfApprovedSpec: selfApprovedSpec.map((e) => ({ key: e.testCaseKey, title: e.title })), openFindings, effortSeconds: eff?.seconds ?? 0,
     releaseDecision: plan.releaseDecision ? { decision: plan.releaseDecision, note: plan.releaseNote ?? null, by: plan.releaseBy ?? null, at: plan.releaseAt ?? null,
       ...(await decisionState(db, planId, plan.releaseAt ?? null)) } : null,
   };
@@ -643,7 +663,7 @@ export async function changedNotTested(db: Db, planId: string) {
     select tc.key, cv.title, last.version_no as tested_version, tc.current_version, cv.created_at as changed_at, cv.created_by as changed_by, cv.change_note
     from last join test_case tc on tc.id = last.test_case_id
     join test_case_version cv on cv.test_case_id = tc.id and cv.version_no = tc.current_version
-    where tc.current_version > last.version_no
+    where tc.current_version > last.version_no and tc.archived_at is null
     order by cv.created_at desc limit 200`;
   return rows.map((c) => ({ ...c, risk: c.currentVersion - c.testedVersion }));
 }

@@ -6,7 +6,7 @@ import type { Db } from '../../platform/db.ts';
 import { createRetest } from '../execution/index.ts';
 import { defectResolution } from '../references/index.ts';
 
-export interface RefUpdate { key: string; title: string | null; status: string | null; url: string | null }
+export interface RefUpdate { key: string; title: string | null; status: string | null; url: string | null; issueType?: string | null }
 
 /**
  * Titel/Status übernehmen. `refIds`: nur diese Verweise (die zum zugeordneten Fremdprojekt passen) – derselbe Schlüssel
@@ -16,12 +16,13 @@ export async function applyReferenceUpdates(db: Db, provider: string, updates: R
   let updated = 0;
   let retests = 0;
   for (const u of updates) {
-    const refs = await db<{ id: string; ownerType: string; ownerId: string; relation: string; title: string | null; status: string | null; url: string | null }[]>`
-      select id, owner_type, owner_id, relation, title, status, url from external_reference where provider = ${provider} and external_key = ${u.key}
+    const refs = await db<{ id: string; ownerType: string; ownerId: string; relation: string; title: string | null; status: string | null; url: string | null; issueType: string | null }[]>`
+      select id, owner_type, owner_id, relation, title, status, url, issue_type from external_reference where provider = ${provider} and external_key = ${u.key}
         and (${refIds === null} or id = any(${refIds ?? []}::uuid[]))`;
     for (const r of refs) {
-      if (r.title === u.title && r.status === u.status && r.url) continue;
-      await db`update external_reference set title = ${u.title}, status = ${u.status}, url = coalesce(url, ${u.url}) where id = ${r.id}`;
+      const type = u.issueType ?? r.issueType;
+      if (r.title === u.title && r.status === u.status && r.url && r.issueType === type) continue;
+      await db`update external_reference set title = ${u.title}, status = ${u.status}, url = coalesce(url, ${u.url}), issue_type = ${type} where id = ${r.id}`;
       updated++;
       // Nachtest nur bei behobenen Fehlern – abgelehnte bleiben bekannte Fehler (Restrisiko), ohne Nachtest
       const nowResolved = defectResolution(u.status) === 'fixed' && defectResolution(r.status) !== 'fixed';

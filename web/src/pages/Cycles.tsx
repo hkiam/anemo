@@ -677,6 +677,7 @@ function CycleView({ projectKey, cycleId, route }: { projectKey: string; cycleId
                 <td>
                   <a className="mono small" href={href(['p', projectKey, 'cycles', cycleId], { exec: e.id })} aria-current={execId === e.id ? 'true' : undefined}
                     onClick={(ev) => { ev.stopPropagation(); if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return; ev.preventDefault(); void select(e.id); }}>{e.testCaseKey}</a> {e.title}{e.legacyKey && <span className="badge neutral mono legacy" title="Schlüssel im Altsystem">Jira {e.legacyKey}</span>}
+                  {e.testCaseArchived && <span className="badge neutral" title="Testfall archiviert – zählt nicht zu Fortschritt und Kennzahlen">archiviert</span>}
                   <span onClick={(ev) => ev.stopPropagation()}><FocusLink to={`/f/${projectKey}/run/${e.id}`} name="anemo-run" className="row-action" title="Im eigenen Fenster durchführen (Strg/Cmd-Klick: neuer Tab)"><span aria-hidden="true">⧉</span><span className="sr-only">{e.testCaseKey} im eigenen Fenster durchführen</span></FocusLink></span>
                   <div className="small muted">v{e.versionNo}{e.versionNo !== e.currentVersion && <span className="badge warn" title="Der Testfall wurde seit der Einplanung geändert"> aktuell v{e.currentVersion}</span>}
                     {e.comment && <> · {e.comment.slice(0, 80)}</>}</div>

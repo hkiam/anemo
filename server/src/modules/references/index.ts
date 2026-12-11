@@ -35,6 +35,8 @@ export const ReferenceInput = z.object({
   url: HttpUrl.nullish(),
   title: z.string().nullish(),
   status: z.string().nullish(),
+  /** Vorgangstyp im Ticketsystem (Bug, Story, Aufgabe …) – aus dem Abgleich */
+  issueType: z.string().max(100).nullish(),
   /** Fehler je Schritt: ID des Schritts der Ausführung (bei aufgerufenen Tests „aufrufId>schrittId“) */
   stepId: z.string().max(200).nullish(),
   /** Schweregrad eines Fehlers (aus Anemo-Sicht, unabhängig von der Priorität im Ticket) */
@@ -117,14 +119,15 @@ export async function linkReference(db: Db, input: ReferenceInput, actor: string
     const rows = await db<ExternalReference[]>`
       update external_reference set url = coalesce(${url}, url), title = coalesce(${input.title ?? null}, title),
         status = coalesce(${input.status ?? null}, status), severity = coalesce(${input.severity ?? null}, severity),
+        issue_type = coalesce(${input.issueType ?? null}, issue_type),
         step_id = coalesce(${step}, step_id)
       where id = any(${ids}::uuid[]) returning *`;
     return rows.find((x) => x.id === target?.id) ?? rows[0]!;
   }
   const [r] = await db<(ExternalReference & { inserted: boolean })[]>`
-    insert into external_reference(owner_type, owner_id, provider, external_key, relation, url, title, status, step_id, severity, created_by)
+    insert into external_reference(owner_type, owner_id, provider, external_key, relation, url, title, status, step_id, severity, issue_type, created_by)
     values (${input.ownerType}, ${input.ownerId}, ${input.provider}, ${input.externalKey}, ${input.relation},
-            ${url}, ${input.title ?? null}, ${input.status ?? null}, ${step}, ${input.severity ?? null}, ${actor})
+            ${url}, ${input.title ?? null}, ${input.status ?? null}, ${step}, ${input.severity ?? null}, ${input.issueType ?? null}, ${actor})
     on conflict (owner_type, owner_id, provider, external_key, relation, (coalesce(step_id, ''))) do update
       set url = coalesce(excluded.url, external_reference.url),
           title = coalesce(excluded.title, external_reference.title),

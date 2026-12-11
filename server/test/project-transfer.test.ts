@@ -11,11 +11,16 @@ import { type TestEnv, testEnv } from './helpers.ts';
 const PW = 'Sicheres-Passwort-1';
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
+/** geöffnete Pakete am Ende schließen (Node ab 25: offene FileHandles beim Aufräumen sind ein Fehler) */
+const opened: { close: () => Promise<void> }[] = [];
+after(async () => { for (const z of opened.splice(0)) await z.close().catch(() => undefined); });
+
 /** Paket in eine Datei schreiben und öffnen */
 async function readPackage(dir: string, body: Buffer) {
   const path = join(dir, `${sha(body).slice(0, 12)}.zip`);
   await writeFile(path, body);
   const z = await openZip(path);
+  opened.push(z);
   const text = async (name: string) => (await z.read(name)).toString('utf8');
   const ndjson = async (name: string) => (await text(name)).split('\n').filter(Boolean).map((l) => JSON.parse(l));
   return { z, text, ndjson, json: async (name: string) => JSON.parse(await text(name)) };
@@ -150,11 +155,11 @@ describe('Projektpaket: Recht „Projekte übertragen“ und Freigabe (Modus on)
     assert.equal((await req('pia', 'PUT', '/api/admin/permissions', { principalType: 'user', principalId: uid.pia, permission: 'PROJECT_TRANSFER', granted: true })).status, 403);
     assert.equal((await req('admin', 'PUT', '/api/admin/permissions', { principalType: 'group', principalId: groupId, permission: 'PROJECT_TRANSFER', granted: true })).status, 204);
     const list = (await req('admin', 'GET', '/api/admin/permissions')).body;
-    assert.deepEqual(list.permissions, ['PROJECT_TRANSFER']);
+    assert.deepEqual(list.permissions, ['PROJECT_TRANSFER', 'FEEDBACK_TRIAGE']);
     assert.equal(list.grants.length, 1);
     assert.equal(list.grants[0].name, 'Übertragung');
     assert.deepEqual((await req('paul', 'GET', '/api/auth/me')).body.permissions, ['PROJECT_TRANSFER']);
-    assert.deepEqual((await req('admin', 'GET', '/api/auth/me')).body.permissions, ['PROJECT_TRANSFER'], 'Systemadministration implizit');
+    assert.deepEqual((await req('admin', 'GET', '/api/auth/me')).body.permissions, ['PROJECT_TRANSFER', 'FEEDBACK_TRIAGE'], 'Systemadministration implizit');
     const [ev] = await env.db`select payload from domain_event where type = 'PermissionChanged'`;
     assert.equal(ev!.payload.granted, true);
   });

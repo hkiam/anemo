@@ -127,6 +127,7 @@ function RefGroup({ relation, list, canEdit, compact, onRemove, onSeverity, onLi
               <span className="ref-title" title={r.title ?? undefined}>{!compact && r.provider !== 'url' ? r.title : ''}{r.stepId && <span className="muted small" title="Fehler zu Schritten der Ausführung"> · {((r as Reference & { steps?: number }).steps ?? 1) > 1 ? `an ${(r as Reference & { steps?: number }).steps} Schritten` : 'Schritt'}</span>}</span>
               <span className="ref-meta">
                 {r.severity && <SeverityBadge value={r.severity} />}
+                {r.issueType && <span className="badge neutral" title="Vorgangstyp im Ticketsystem (aus dem Abgleich)">{r.issueType}</span>}
                 {(r.status || r.provider === 'url') && <span className={`ref-status ${state}`} title={r.status ? `Status im Ticketsystem: ${r.status}` : 'Status von Hand'}>{r.status ?? RESOLUTION_LABEL[state]}</span>}
               </span>
               <span className="ref-actions">

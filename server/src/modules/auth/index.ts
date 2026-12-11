@@ -46,7 +46,7 @@ export function requirePermission(c: Context, permission: Permission): Principal
   const p = principalOf(c);
   if (!p) throw new HttpError(401, 'Bitte anmelden.');
   if (!hasPermission(p, permission)) {
-    const what: Record<Permission, string> = { PROJECT_TRANSFER: 'Projekte übertragen' };
+    const what: Record<Permission, string> = { PROJECT_TRANSFER: 'Projekte übertragen', FEEDBACK_TRIAGE: 'Rückmeldungen bearbeiten' };
     throw new HttpError(403, `Dafür fehlt das Recht „${what[permission]}“. Es wird von der Systemadministration vergeben.`);
   }
   return p;
@@ -385,7 +385,7 @@ export function authRoutes(app: Hono, db: Db, mode: AuthMode): void {
     body: z.object({ principalType: z.enum(['user', 'group']), principalId: z.uuid(), permission: z.enum(PERMISSIONS), granted: z.boolean() }),
   }, ({ body, actor }) => inTx(db, (tx) => setPermission(tx, body, actor)));
   route(app, { method: 'get', path: '/api/admin/projects', tag: atag, summary: 'Projekte mit Sichtbarkeit und Mitgliederzahl', access: 'admin' },
-    () => db`select p.id, p.key, p.name, p.visibility, p.external_services, p.require_failure_evidence, p.execute_only_assignee, (select count(*)::int from project_member m where m.project_id = p.id) as members,
+    () => db`select p.id, p.key, p.name, p.visibility, p.external_services, p.require_failure_evidence, p.execute_only_assignee, p.four_eyes_approval, (select count(*)::int from project_member m where m.project_id = p.id) as members,
                     (select count(*)::int from test_case t where t.project_id = p.id) as test_cases
              from project p order by p.key`);
   route(app, {

@@ -44,7 +44,7 @@ async function target(db: Db, projectId: string): Promise<{ available: boolean; 
 export interface DefectSink {
   provider: 'openproject' | 'jira'; available: boolean; reason: string | null; externalProject: string | null;
   /** origin: Herkunft in Anemo – füllt in OpenProject die eingestellten Rückverweis-Felder (Link, Testfall) */
-  create: (input: { title: string; description: string; severity?: string | null | undefined; origin?: DefectOrigin | undefined }) => Promise<{ key: string; title: string; status: string; url: string }>;
+  create: (input: { title: string; description: string; severity?: string | null | undefined; origin?: DefectOrigin | undefined }) => Promise<{ key: string; title: string; status: string; url: string; type?: string | null }>;
 }
 export interface DefectOrigin { kind: 'ausfuehrung' | 'sitzung'; id: string }
 
@@ -167,7 +167,7 @@ export async function refreshOpenProjectReferences(db: Db) {
       checked += keys.length;
       for (let i = 0; i < keys.length; i += 100) {
         const items = await op.getWorkItems(keys.slice(i, i + 100), m.externalProject);
-        const r = await applyReferenceUpdates(db, 'openproject', items.map((w) => ({ key: w.key, title: w.title, status: w.status, url: w.url })), refs.map((x) => x.id));
+        const r = await applyReferenceUpdates(db, 'openproject', items.map((w) => ({ key: w.key, title: w.title, status: w.status, url: w.url, issueType: w.type || null })), refs.map((x) => x.id));
         updated += r.updated;
         retests += r.retests;
       }
@@ -339,7 +339,7 @@ export async function autoDefect(db: Db, executionId: string, actor: string): Pr
   if (!sink.available) return null;
   const draft = await draftDefect(db, executionId, { baseUrl: publicBase() });
   const wp = await sink.create({ title: draft.title, description: draft.body, origin: { kind: 'ausfuehrung', id: executionId } });
-  await linkReference(db, { ownerType: 'TEST_EXECUTION', ownerId: executionId, provider: sink.provider, externalKey: wp.key, relation: 'DEFECT', url: wp.url, title: wp.title, status: wp.status }, actor);
+  await linkReference(db, { ownerType: 'TEST_EXECUTION', ownerId: executionId, provider: sink.provider, externalKey: wp.key, relation: 'DEFECT', url: wp.url, title: wp.title, status: wp.status, issueType: wp.type ?? null }, actor);
   return { key: wp.key, created: true };
 }
 
@@ -613,7 +613,7 @@ export function integrationRoutes(app: Hono, db: Db): void {
     if (!sink.available) throw new HttpError(409, sink.reason ?? 'Integration nicht verfügbar');
     const wp = await sink.create({ title: body.title, description: body.body, severity: body.severity, origin: { kind: 'ausfuehrung', id: params.id! } });
     return inTx(db, (tx) => linkReference(tx, {
-      ownerType: 'TEST_EXECUTION', ownerId: params.id!, provider: sink.provider, externalKey: wp.key, relation: 'DEFECT', url: wp.url, title: wp.title, status: wp.status,
+      ownerType: 'TEST_EXECUTION', ownerId: params.id!, provider: sink.provider, externalKey: wp.key, relation: 'DEFECT', url: wp.url, title: wp.title, status: wp.status, issueType: wp.type ?? null,
       stepId: body.stepId ?? null, severity: body.severity ?? null,
     }, actor));
   });
@@ -664,7 +664,7 @@ export function integrationRoutes(app: Hono, db: Db): void {
       // Funde atomar aktualisieren (parallel hinzugefügte Beobachtungen bleiben erhalten)
       await tx`select 1 from exploratory_session where id = ${s.id} for update`;
       await setFinding(tx, { defectKey: wp.key, defectPending: null });
-      return linkReference(tx, { ownerType: 'EXPLORATORY_SESSION', ownerId: s.id, provider: sink.provider, externalKey: wp.key, relation: 'DEFECT', url: wp.url, title: wp.title, status: wp.status, severity: body.severity ?? null }, actor);
+      return linkReference(tx, { ownerType: 'EXPLORATORY_SESSION', ownerId: s.id, provider: sink.provider, externalKey: wp.key, relation: 'DEFECT', url: wp.url, title: wp.title, status: wp.status, issueType: wp.type ?? null, severity: body.severity ?? null }, actor);
     });
   });
   route(app, {

@@ -72,6 +72,8 @@ export interface TestCase {
   createdBy: string;
   updatedAt: string;
   approvedVersion?: number | null; approvedBy?: string | null; approvedAt?: string | null;
+  /** freigegeben ohne zweite Person (Vier-Augen-Prinzip im Projekt aus) */
+  selfApproved?: boolean;
   archivedAt?: string | null; archivedBy?: string | null;
   estimateMinutes?: number | null;
 }
@@ -80,6 +82,8 @@ export interface TestCaseDetail extends TestCase { version: Version; executionSt
 
 export interface TestCaseListItem extends TestCase {
   title: string; format: Format; priority: string | null; labels: string[]; stepCount: number;
+  /** Datum der aktuellen Version; zuletzt ausgeführt (über alle Zyklen) */
+  changedAt?: string; lastExecutedAt?: string | null;
 }
 
 export interface Reference {
@@ -87,6 +91,8 @@ export interface Reference {
   /** Fehler zu einem bestimmten Schritt der Ausführung */
   stepId?: string | null;
   severity?: Severity | null;
+  /** Vorgangstyp im Ticketsystem (Bug, Story …) aus dem Abgleich */
+  issueType?: string | null;
 }
 
 export interface Attachment { id: string; fileName: string; storage: 'LOCAL' | 'SOURCE'; location: string; sizeBytes: number | null; author: string | null }
@@ -146,6 +152,8 @@ export interface Cycle {
 export interface ExecutionListItem {
   reviewState?: 'pending' | 'approved' | 'rejected' | 'escalated' | null;
   id: string; cycleId: string; testCaseId: string; testCaseKey: string; legacyKey: string | null; title: string; versionNo: number; currentVersion: number;
+  /** Testfall archiviert: zählt nicht zum Fortschritt */
+  testCaseArchived?: boolean;
   status: string; executedBy: string | null; executedAt: string | null; assignee: string | null; comment: string | null; defects: Reference[];
   durationSeconds?: number; iterations?: Iteration[]; updatedAt?: string;
 }

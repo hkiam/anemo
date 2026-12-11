@@ -23,6 +23,7 @@ import { searchRoutes } from './modules/search/index.ts';
 import { settingsRoutes } from './modules/settings/index.ts';
 import { testCaseRoutes, testSetRoutes } from './modules/testcases/index.ts';
 import { startRoutes } from './modules/start/index.ts';
+import { feedbackRoutes } from './modules/feedback/index.ts';
 import { fieldRoutes } from './modules/fields/index.ts';
 import { preconditionRoutes } from './modules/preconditions/index.ts';
 import { stepLibraryRoutes } from './modules/steplib/index.ts';
@@ -55,7 +56,9 @@ export function createApp(o: AppOptions): Hono {
     // Import von Testfällen und Ergebnissen (Excel/CSV/XML als Base64)
     [/^\/api\/projects\/[^/]+\/(test-cases\/import|automation-import)/, 30 * MB], [/^\/api\/cycles\/[^/]+\/offline$/, 30 * MB],
     // Projektpakete (ADR-0027): Rohdaten, gestreamt auf die Platte
-    [/^\/api\/package-imports$/, transferMaxBytes()]];
+    [/^\/api\/package-imports$/, transferMaxBytes()],
+    // Rückmeldungen mit Bildschirmfoto (Base64)
+    [/^\/api\/feedback$/, 12 * MB]];
   const limiters = new Map<number, ReturnType<typeof bodyLimit>>();
   const limiter = (max: number) => limiters.get(max) ?? limiters.set(max, bodyLimit({
     maxSize: max, onError: (c) => c.json({ status: 413, detail: `Anfrage zu groß (max. ${Math.round(max / MB)} MB)` }, 413),
@@ -103,6 +106,7 @@ export function createApp(o: AppOptions): Hono {
   commentRoutes(app, o.db);
   assistRoutes(app, o.db);
   transferRoutes(app, o.db, o.attachmentDir);
+  feedbackRoutes(app, o.db);
   helpRoutes(app);
 
   app.get('/api/openapi.json', (c) => c.json(openApiDocument())); // Schnittstellenbeschreibung ist öffentlich (keine Daten)

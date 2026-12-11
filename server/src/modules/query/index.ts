@@ -275,6 +275,24 @@ const RELATIONS: Record<string, string[]> = {
   verweis: ['REQUIREMENT', 'STORY', 'EPIC', 'DEFECT', 'SUBTASK', 'RELATED', 'AUTOMATION', 'DOCUMENTATION'],
 };
 
+/** Vorgangstyp eines verknüpften Tickets (FB-4): am Testfall bzw. an der Ausführung (Fehler) */
+function refTypeCmp(ctx: Ctx, op: string, values: Value[]): Frag {
+  const { db } = ctx;
+  const owners = ctx.scope === 'execution'
+    ? db`((r.owner_type = 'TEST_EXECUTION' and r.owner_id = e.id) or (r.owner_type = 'TEST_CASE' and r.owner_id = tc.id))`
+    : db`(r.owner_type = 'TEST_CASE' and r.owner_id = tc.id) or (r.owner_type = 'TEST_EXECUTION' and r.owner_id in (select x.id from test_execution x where x.test_case_id = tc.id))`;
+  const base = db`select 1 from external_reference r where (${owners}) and r.issue_type is not null`;
+  const vals = values.map((v) => v.raw.toLowerCase());
+  switch (op) {
+    case 'empty': return db`not exists (${base})`;
+    case 'notempty': return db`exists (${base})`;
+    case '=': case 'in': return db`exists (${base} and lower(r.issue_type) = any(${vals}::text[]))`;
+    case '!=': case 'notin': return db`not exists (${base} and lower(r.issue_type) = any(${vals}::text[]))`;
+    case '~': return db`exists (${base} and r.issue_type ilike ${'%' + values[0]!.raw + '%'})`;
+    default: throw new AqlError(`Vergleich „${op}“ nicht möglich`, 0);
+  }
+}
+
 function refCmp(ctx: Ctx, field: string, op: string, values: Value[]): Frag {
   const { db } = ctx;
   const rel = RELATIONS[field]!;
@@ -378,6 +396,7 @@ function cond(ctx: Ctx, n: Extract<Node, { type: 'cond' }>): Frag {
     case 'parametrisiert':
       return boolCmp(ctx, db`(v.dataset is not null or (v.format = 'GHERKIN' and (v.gherkin ilike '%Beispiele:%' or v.gherkin ilike '%Examples:%')))`, op, values);
     case 'anforderung': case 'fehler': case 'verweis': return refCmp(ctx, f, op, values);
+    case 'tickettyp': return refTypeCmp(ctx, op, values);
     case 'ergebnis': {
       const last = db`(select x.status from test_execution x where x.test_case_id = tc.id and x.executed_at is not null order by x.executed_at desc limit 1)`;
       if (op === 'empty' || op === 'notempty') return inCodes(ctx, last, op, []);

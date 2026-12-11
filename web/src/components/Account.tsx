@@ -3,6 +3,7 @@ import { api, useApi } from '../api.ts';
 import { href } from '../router.ts';
 import type { Me } from '../session.tsx';
 import { ApiTokensDialog } from './ApiTokens.tsx';
+import { McpSetupDialog } from './McpSetup.tsx';
 import { NewPasswordFields, passwordOk } from '../pages/PasswordPages.tsx';
 import { UserSessions } from '../pages/admin/Users.tsx';
 import { NotificationsDialog } from './NotificationsDialog.tsx';
@@ -19,6 +20,7 @@ export function AccountMenu({ me, roleLabel, onLogout, onChanged }: { me: Me; ro
   const panelId = useId();
   const [pw, setPw] = useState(false);
   const [tokens, setTokens] = useState(false);
+  const [mcp, setMcp] = useState(false);
   const [watching, setWatching] = useState(false);
   const [sessions, setSessions] = useState(false);
   const [notes, setNotes] = useState(false);
@@ -38,6 +40,7 @@ export function AccountMenu({ me, roleLabel, onLogout, onChanged }: { me: Me; ro
           {me.authMode === 'on' && <button className="ghost" onClick={() => { setSessions(true); setOpen(false); }}>Sitzungen …</button>}
           {me.authMode === 'on' && <button className="ghost" onClick={() => { setNotes(true); setOpen(false); }}>Benachrichtigungen…</button>}
           {me.authMode === 'on' && <button className="ghost" onClick={() => { setTokens(true); setOpen(false); }}>API-Tokens…</button>}
+          {me.authMode === 'on' && <button className="ghost" onClick={() => { setMcp(true); setOpen(false); }}>KI-Agent verbinden (MCP)…</button>}
           <button className="ghost" onClick={() => { setWatching(true); setOpen(false); }}>👁 Beobachtet…</button>
           <a href="#/hilfe" onClick={() => setOpen(false)}><Icon>❓</Icon> Hilfe / Handbuch</a>
           <button className="ghost" onClick={() => { setOpen(false); showShortcuts(); }} title="Auch mit der Taste ?"><Icon>⌨</Icon> Tastenkürzel</button>
@@ -48,6 +51,7 @@ export function AccountMenu({ me, roleLabel, onLogout, onChanged }: { me: Me; ro
       </>}
       {notes && <NotificationsDialog onClose={() => setNotes(false)} />}
       {tokens && <ApiTokensDialog onClose={() => setTokens(false)} />}
+      {mcp && <McpSetupDialog onClose={() => setMcp(false)} />}
       {watching && <WatchingDialog onClose={() => setWatching(false)} />}
       {sessions && <Modal title="Meine Sitzungen" onClose={() => setSessions(false)} footer={<button onClick={() => setSessions(false)}>Schließen</button>}>
         <p className="small muted">Wo Ihr Konto angemeldet ist. Unbekannte Sitzungen abmelden und das Kennwort ändern.</p><UserSessions own /></Modal>}

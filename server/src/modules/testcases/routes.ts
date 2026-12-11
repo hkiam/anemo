@@ -31,6 +31,15 @@ async function checkPreconditions(db: Db, projectId: string, ids: string[], prev
 /** Probelauf: Änderungen in der Transaktion ausführen, Ergebnis zurückgeben, Transaktion verwerfen. */
 class DryRun extends Error { result: unknown; constructor(result: unknown) { super('Probelauf'); this.result = result; } }
 
+/** Schnellfilter der Testfallliste (FB-5) – Liste und Export gleich */
+const QUICK_FILTERS = {
+  sort: z.string().regex(/^-?(key|title|status|priority|created|updated|executed)$/).optional(),
+  dateField: z.enum(['created', 'updated', 'executed']).optional(),
+  from: z.iso.date().optional(), to: z.iso.date().optional(),
+  notExecutedDays: z.coerce.number().int().min(0).max(3650).optional(),
+  mine: z.enum(['owner', 'changed']).optional(),
+};
+
 export function testCaseRoutes(app: Hono, db: Db): void {
   route(app, { method: 'get', path: '/api/projects/:key/folders', access: { level: 'read', project: ({ params }) => ({ kind: 'project', key: params.key! }) }, tag, summary: 'Ordnerbaum eines Projekts (flach, mit parentId)' },
     async ({ params }) => listFolders(db, (await getProject(db, params.key!)).id));
@@ -61,6 +70,7 @@ export function testCaseRoutes(app: Hono, db: Db): void {
       priority: z.string().optional(),
       archived: z.enum(['all', 'only']).optional(),
       aql: z.string().max(4000).optional(),
+      ...QUICK_FILTERS,
       /** nur IDs (bis 5000) – für „alle Treffer“ in der Massenbearbeitung */
       idsOnly: z.stringbool().optional(),
       limit: z.coerce.number().int().min(1).max(5000).default(50),
@@ -205,6 +215,7 @@ export function testCaseRoutes(app: Hono, db: Db): void {
       format: z.enum(['xlsx', 'csv']).default('xlsx'), ids: z.string().optional(),
       q: z.string().optional(), folderId: z.uuid().optional(), recursive: z.stringbool().optional(), status: z.string().optional(), label: z.string().optional(),
       testType: z.string().optional(), component: z.string().optional(), priority: z.string().optional(), archived: z.enum(['all', 'only']).optional(), aql: z.string().max(4000).optional(),
+      ...QUICK_FILTERS,
     }),
   }, async ({ params, query, actor }) => {
     const p = await getProject(db, params.key!);

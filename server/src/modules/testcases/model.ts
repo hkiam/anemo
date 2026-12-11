@@ -113,6 +113,8 @@ export interface TestCase {
   updatedAt: Date;
   /** Freigabe gilt für diese Version (Vier-Augen-Prinzip) */
   approvedVersion?: number | null; approvedBy?: string | null; approvedAt?: Date | null;
+  /** freigegeben von der Person, die die freigegebene Version geschrieben hat (Projektregel Vier-Augen aus) */
+  selfApproved?: boolean;
   /** Archiviert (Stufe H4): ausgeblendet, aber erhalten */
   archivedAt?: Date | null; archivedBy?: string | null;
   /** geplanter Aufwand in Minuten (nicht versioniert) */
@@ -130,6 +132,10 @@ export interface TestCaseListItem extends TestCase {
   labels: string[];
   components: string[];
   stepCount: number;
+  /** Datum der aktuellen Version */
+  changedAt?: Date;
+  /** zuletzt ausgeführt (über alle Zyklen) */
+  lastExecutedAt?: Date | null;
 }
 
 export interface Folder {

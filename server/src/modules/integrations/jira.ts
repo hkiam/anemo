@@ -98,6 +98,7 @@ export async function refreshJiraReferences(db: Db, cfg: JiraConfig): Promise<Re
       found += issues.length;
       const r = await applyReferenceUpdates(db, 'jira', issues.map((is) => ({
         key: is.key, title: is.fields.summary ?? null, status: is.fields.status?.name ?? null, url: `${cfg.baseUrl}/browse/${is.key}`,
+        issueType: is.fields.issuetype?.name ?? null,
       })), refIds);
       updated += r.updated;
       retests += r.retests;

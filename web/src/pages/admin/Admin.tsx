@@ -22,6 +22,7 @@ export const ADMIN_SECTIONS: { path: string[]; label: string; group: string }[] 
   { path: ['admin', 'automation'], label: 'CI & KI-Agenten', group: 'Anbindungen' },
   { path: ['admin', 'ai'], label: 'Modelle & Skills', group: 'KI' },
   { path: ['admin', 'settings'], label: 'Allgemein', group: 'System' },
+  { path: ['rueckmeldungen'], label: 'Rückmeldungen', group: 'System' },
   { path: ['migration'], label: 'Migration', group: 'System' },
   { path: ['events'], label: 'Ereignisse', group: 'System' },
 ];

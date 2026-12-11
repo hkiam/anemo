@@ -45,12 +45,12 @@ export async function burndown(db: Db, planId: string, now?: Date): Promise<Burn
   const rows = await db<{ id: string; created: Date; category: string; at: Date | null }[]>`
     select e.id, e.created_at as created, s.category, coalesce(e.executed_at, e.updated_at) as at
     from test_execution e join test_cycle c on c.id = e.cycle_id join execution_status s on s.code = e.status
-    where c.plan_id = ${planId} and c.archived_at is null and e.created_at <= ${asOf}`;
+    where c.plan_id = ${planId} and c.archived_at is null and e.created_at <= ${asOf} and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null)`;
   const results = rows.length ? await db<{ executionId: string; recordedAt: Date; done: boolean }[]>`
     select r.execution_id, r.recorded_at, s.category not in ('OPEN', 'IN_PROGRESS') as done
     from execution_result r join execution_status s on s.code = r.status
     join test_execution e on e.id = r.execution_id join test_cycle c on c.id = e.cycle_id
-    where c.plan_id = ${planId} and c.archived_at is null and r.recorded_at <= ${asOf}
+    where c.plan_id = ${planId} and c.archived_at is null and r.recorded_at <= ${asOf} and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null)
     order by r.execution_id, r.recorded_at, r.id` : [];
   const [span] = await db<{ start: string | null; end: string | null }[]>`
     select to_char(min(start_date) filter (where start_date between ${PLAUSIBLE.from}::date and ${PLAUSIBLE.to}::date), 'YYYY-MM-DD') as start,
@@ -159,7 +159,7 @@ export async function statusReport(db: Db, planId: string, actor: string, opts: 
     select distinct on (r.execution_id) r.execution_id, r.status, r.recorded_by, tc.key, v.title, cy.name as cycle_name
     from execution_result r join test_execution e on e.id = r.execution_id join test_cycle cy on cy.id = e.cycle_id
     join test_case tc on tc.id = e.test_case_id join test_case_version v on v.id = e.test_case_version_id
-    where cy.plan_id = ${planId} and cy.archived_at is null and r.recorded_at between ${from} and ${to}
+    where cy.plan_id = ${planId} and cy.archived_at is null and r.recorded_at between ${from} and ${to} and not exists (select 1 from test_case ax where ax.id = e.test_case_id and ax.archived_at is not null)
     order by r.execution_id, r.recorded_at desc, r.id desc`;
   const done = res.filter((r) => isDone(r.status));
   const byTester = new Map<string, number>();

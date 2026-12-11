@@ -1,5 +1,41 @@
 # Änderungen
 
+## 0.9.5 – 11.12.2026
+Rückmeldungen aus der Oberfläche und deren erste Umsetzung. Migrationen 041 (Rückmeldungen), 042 (Vorgangstyp an
+Verweisen) und 043 (Projektregel Vier-Augen-Prinzip).
+
+**Neu**
+- Rückmeldungen aus der Oberfläche: Knopf **Rückmeldung senden** in der Kopfzeile für Fehler, Funktionswünsche und
+  Fragen – mit Kontext der Ansicht, automatischem Bildschirmfoto der Ansicht (alternativ Fensteraufnahme oder eigenes
+  Bild) und Protokoll der letzten Fehler. Eigene Rückmeldungen mit Status und Antwort.
+- Bearbeitung unter *Administration → Rückmeldungen* (neues Recht *Rückmeldungen bearbeiten*): Status, Priorität,
+  Labels, interne Bewertung, Antwort, Duplikat, „behoben in“.
+- **KI-Agent verbinden (MCP)** im Kontomenü (auch aus *API-Tokens*): fertige Konfiguration je Client (Claude Code,
+  Claude Desktop, Codex, Gemini CLI, OpenCode, Cursor, VS Code, pi) mit Adresse der Instanz und frisch erzeugtem Token
+  bzw. Umgebungsvariable, zum Kopieren; Verbindungstest mit dem Token.
+- MCP: `list_feedback`, `get_feedback` (mit Bildschirmfoto als Bild) und `update_feedback` – Agenten können
+  Rückmeldungen bewerten und abarbeiten.
+- Testfallliste: Sortieren per Klick auf die Spaltenköpfe (Schlüssel, Titel, Status, Priorität, Geändert, Ausgeführt),
+  neue Spalten *Geändert* und *Ausgeführt*, Schnellfilter **Zeitraum** (erstellt/geändert/ausgeführt in den letzten
+  7 bzw. 30 Tagen, dieses Jahr, frei wählbar; lange bzw. nie ausgeführt) und **Meine** (verantwortlich, von mir
+  geändert). **Als Abfrage öffnen** übersetzt die Filter in die Abfragesprache; Excel/CSV-Export übernimmt sie (FB-5).
+- Projektregel **Vier-Augen-Prinzip** bei der Testfall-Freigabe (Standard an), für Einzelbetrieb abschaltbar durch
+  Projekt- bzw. Systemadministration. Selbstfreigaben werden gekennzeichnet („ohne zweite Person“), im
+  Ereignisprotokoll vermerkt und im Release-Cockpit als Kennzahl und Restrisiko ausgewiesen (FB-3).
+- Verweise führen den **Vorgangstyp** des Tickets (Jira: Bug, Story …; OpenProject: Typ des Arbeitspakets) aus dem
+  Abgleich; Abfragesprache `tickettyp = Bug` bzw. `verweis.typ`, im Release-Cockpit Tabelle **Nach Tickettyp** (FB-4).
+- MCP: Lange Antworten werden an einer Datensatzgrenze gekürzt und bleiben gültiges JSON (`total`, `truncated`,
+  `nextOffset`); Blättern mit `offset` für `list_test_cases`, `list_cycles`, `get_cycle_results`, `list_feedback` und
+  `test_health` (je Liste über `category`) (FB-2).
+
+**Korrekturen**
+- Archivierte Testfälle zählen nicht mehr zur Testbasis: Release-Cockpit, Abschluss- und Statusbericht, Burn-down sowie
+  der Fortschritt von Plänen und Zyklen lassen sie aus. In Zyklen bleiben ihre Ausführungen sichtbar und sind als
+  *archiviert* gekennzeichnet; das Cockpit nennt die Zahl der ausgeblendeten. Daran verknüpfte Fehler bleiben offene
+  Fehler. Auch Startseite und Ergebnisse je Konfigurationsmerkmal zählen sie nicht mehr (FB-1).
+- Planübersicht: archivierte Zyklen zählen wie im Cockpit nicht mehr in Fortschritt und Zyklenzahl des Plans.
+- Projektpaket (Export/Import) überträgt Vorgangstyp der Verweise und die Projektregel Vier-Augen-Prinzip.
+
 ## 0.9.4 – 19.11.2026
 KI-Anbindung robuster, keine Migration.
 

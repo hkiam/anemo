@@ -6,7 +6,7 @@ import { ProjectMembers } from './ProjectMembers.tsx';
 import { ActionMenu, askConfirm, askText, notifyChanged, toast } from '../../ux.tsx';
 import { AiContextDialog } from '../../components/AiContext.tsx';
 
-interface AdminProject { id: string; key: string; name: string; visibility: 'internal' | 'restricted'; externalServices: 'allowed' | 'blocked'; requireFailureEvidence: boolean; members: number; testCases: number; executeOnlyAssignee?: boolean }
+interface AdminProject { id: string; key: string; name: string; visibility: 'internal' | 'restricted'; externalServices: 'allowed' | 'blocked'; requireFailureEvidence: boolean; members: number; testCases: number; executeOnlyAssignee?: boolean; fourEyesApproval?: boolean }
 
 export function Projects() {
   const projects = useApi<AdminProject[]>('/api/admin/projects');
@@ -42,6 +42,17 @@ export function Projects() {
     try {
       await api('PUT', `/api/projects/${p.key}/settings`, { executeOnlyAssignee });
       toast(`${p.key}: Ergebnisse ${executeOnlyAssignee ? 'nur noch durch die zuständige Person' : 'durch alle mit Recht „Ausführen“'}`);
+      projects.reload();
+    } catch (e) {
+      setError(e);
+    }
+  }
+  async function setFourEyes(p: AdminProject, fourEyesApproval: boolean) {
+    if (!fourEyesApproval && !(await askConfirm({ title: `Vier-Augen-Prinzip in ${p.key} ausschalten?`, confirmLabel: 'Ausschalten', danger: true,
+      message: 'Wer eine Testfallversion geschrieben hat, darf sie dann selbst freigeben. Solche Freigaben werden als „ohne zweite Person“ gekennzeichnet und im Release-Cockpit als Restrisiko ausgewiesen. Die Änderung steht im Ereignisprotokoll.' }))) return;
+    try {
+      await api('PUT', `/api/projects/${p.key}/settings`, { fourEyesApproval });
+      toast(`${p.key}: Vier-Augen-Prinzip bei der Freigabe ${fourEyesApproval ? 'an' : 'aus'}`);
       projects.reload();
     } catch (e) {
       setError(e);
@@ -126,7 +137,7 @@ export function Projects() {
       <div className="table-wrap">
         <table>
           <thead><tr><th style={{ width: 28 }}><input type="checkbox" style={{ width: 'auto' }} aria-label="Alle angezeigten auswählen"
-            checked={shown.length > 0 && shown.every((p) => sel.has(p.id))} onChange={(e) => setSel(e.target.checked ? new Set(shown.map((p) => p.id)) : new Set())} /></th><th className="fit">Schlüssel</th><th>Name</th><th className="fit">Testfälle</th><th className="fit">Sichtbarkeit</th><th className="fit wrap">Externe Dienste</th><th className="fit wrap" title="Fehlgeschlagen/blockiert nur mit Kommentar oder verknüpftem Fehler">Nachweis&shy;pflicht</th><th className="fit wrap" title="Zugewiesene Ausführungen darf nur die zuständige Person erfassen (Testleitung ausgenommen)">Nur Zu&shy;ständige</th><th className="fit">Mitglieder</th><th className="fit" /></tr></thead>
+            checked={shown.length > 0 && shown.every((p) => sel.has(p.id))} onChange={(e) => setSel(e.target.checked ? new Set(shown.map((p) => p.id)) : new Set())} /></th><th className="fit">Schlüssel</th><th>Name</th><th className="fit">Testfälle</th><th className="fit">Sichtbarkeit</th><th className="fit wrap">Externe Dienste</th><th className="fit wrap" title="Fehlgeschlagen/blockiert nur mit Kommentar oder verknüpftem Fehler">Nachweis&shy;pflicht</th><th className="fit wrap" title="Zugewiesene Ausführungen darf nur die zuständige Person erfassen (Testleitung ausgenommen)">Nur Zu&shy;ständige</th><th className="fit wrap" title="Testfall-Freigabe nur durch eine andere Person als die Autorin bzw. den Autor der Version">Vier-Augen</th><th className="fit">Mitglieder</th><th className="fit" /></tr></thead>
           <tbody>
             {shown.map((p) => (
               <tr key={p.id} className={sel.has(p.id) ? 'selected' : ''}>
@@ -151,6 +162,8 @@ export function Projects() {
                   onChange={(e) => setEvidence(p, e.target.checked)} title="Fehlgeschlagen/blockiert nur mit Kommentar oder verknüpftem Fehler speichern" /></td>
                 <td className="fit"><input type="checkbox" style={{ width: 'auto' }} checked={!!p.executeOnlyAssignee} aria-label={`Nur Zuständige ${p.key}`}
                   onChange={(e) => setOnlyAssignee(p, e.target.checked)} title="Zugewiesene Ausführungen darf nur die zuständige Person erfassen; nicht zugewiesene bleiben offen, die Testleitung ist ausgenommen" /></td>
+                <td className="fit"><input type="checkbox" style={{ width: 'auto' }} checked={p.fourEyesApproval !== false} aria-label={`Vier-Augen-Prinzip ${p.key}`}
+                  onChange={(e) => void setFourEyes(p, e.target.checked)} title="Testfall-Freigabe nur durch eine andere Person als die Autorin bzw. den Autor der Version (aus: Selbstfreigabe erlaubt, wird gekennzeichnet)" /></td>
                 <td className="fit small">{p.visibility === 'restricted' && p.members === 0 ? <span className="badge warn" title="Eingeschränkt ohne Mitglieder – nur Systemadministratoren sehen das Projekt">0 ⚠</span> : p.members}</td>
                 <td className="fit" style={{ whiteSpace: 'normal' }}>
                   <button className="small" onClick={() => setOpen(p)} aria-label={`Mitglieder von ${p.key} …`}>Mitglieder …</button>{' '}

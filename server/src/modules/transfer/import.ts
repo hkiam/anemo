@@ -558,10 +558,10 @@ export async function importPackage(db: Db, o: {
       if (report.problems.length) throw new DryRun(report);
       if (!existingMode) {
         await tx`insert into project(id, key, name, description, next_number, next_precondition, created_at, visibility, external_services, ai_context,
-            require_failure_evidence, execute_only_assignee)
+            require_failure_evidence, execute_only_assignee, four_eyes_approval)
           values (${projectId}, ${dst}, ${report.target.name}, ${(project.description as string | null) ?? null}, ${Number(project.nextNumber ?? 1) + extraNumbers},
             ${Number(project.nextPrecondition ?? 1)}, ${String(project.createdAt)}, ${String(project.visibility ?? 'internal')}, ${String(project.externalServices ?? 'allowed')},
-            ${(project.aiContext as string | null) ?? null}, ${project.requireFailureEvidence !== false}, ${project.executeOnlyAssignee === true})`;
+            ${(project.aiContext as string | null) ?? null}, ${project.requireFailureEvidence !== false}, ${project.executeOnlyAssignee === true}, ${project.fourEyesApproval !== false})`;
         report.target.projectId = projectId;
       } else {
         const [pr] = await tx<{ visibility: string; externalServices: string }[]>`select visibility, external_services from project where id = ${projectId}`;

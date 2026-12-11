@@ -48,6 +48,8 @@ export const FIELDS: FieldInfo[] = [
   { name: 'anforderung', aliases: ['requirement'], type: 'ref', scopes: ['testcase', 'execution'], help: 'Verknüpfte Anforderung/Story (Ticket-Schlüssel)' },
   { name: 'fehler', aliases: ['defect', 'bug'], type: 'ref', scopes: ['testcase', 'execution'], help: 'Verknüpfter Fehler (Ticket-Schlüssel); IST NICHT LEER = mit Fehler' },
   { name: 'verweis', aliases: ['reference', 'ticket'], type: 'ref', scopes: ['testcase', 'execution'], help: 'Beliebiger Ticketverweis' },
+  { name: 'tickettyp', aliases: ['vorgangstyp', 'issuetype'], type: 'list', scopes: ['testcase', 'execution'],
+    help: 'Vorgangstyp eines verknüpften Tickets aus dem Abgleich (auch verweis.typ), z. B. tickettyp = Bug bzw. tickettyp IN (Story, Epic)' },
   { name: 'ergebnis', aliases: ['letztesergebnis', 'lastresult'], type: 'enum', scopes: ['testcase'], help: 'Letztes Ergebnis über alle Zyklen (Status oder Kategorie)' },
   { name: 'ausgeführt', aliases: ['ausgefuehrt', 'executed', 'executedon'], type: 'date', scopes: ['testcase', 'execution'], help: 'Ausführungsdatum (Testfall: zuletzt ausgeführt)', sortable: true },
   { name: 'ausgeführtvon', aliases: ['ausgefuehrtvon', 'executedby', 'tester'], type: 'user', scopes: ['testcase', 'execution'], help: 'Wer ausgeführt hat' },
@@ -236,7 +238,16 @@ export function parse(input: string, scope: Scope): Query {
       if (n.kind !== 'word' && n.kind !== 'string') throw new AqlError('Feldname erwartet', n.pos, n.end);
       next();
       path = n.value;
-    } else if (peek().kind === 'dot') throw new AqlError(`„${f.name}“ hat keine Unterfelder`, peek().pos);
+    } else if (peek().kind === 'dot') {
+      // verweis.typ = tickettyp (Vorgangstyp des verknüpften Tickets)
+      if (f.name === 'verweis') {
+        next();
+        const n = peek();
+        if (n.kind === 'word' && norm(n.value) === 'typ') { next(); return { field: findField('tickettyp', scope)!, path: null, pos: t.pos }; }
+        throw new AqlError('Unterfeld „typ“ erwartet (verweis.typ)', n.pos, n.end);
+      }
+      throw new AqlError(`„${f.name}“ hat keine Unterfelder`, peek().pos);
+    }
     return { field: f, path, pos: t.pos };
   };
 
